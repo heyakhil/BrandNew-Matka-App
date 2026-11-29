@@ -987,34 +987,7 @@ app.get("/api/admin/dashboard/single-ank", adminAuth, requireAdminPermission("da
   }
 });
 
-function maskSuffix(value: string | undefined, visibleTrailing = 4): string {
-  const trimmed = value?.trim() ?? "";
-  if (!trimmed) return "";
-  if (trimmed.length <= visibleTrailing) {
-    return `${"•".repeat(Math.max(1, trimmed.length - 1))}${trimmed.slice(-1)}`;
-  }
-  return `${"•".repeat(trimmed.length - visibleTrailing)}${trimmed.slice(-visibleTrailing)}`;
-}
-
-function maskIfsc(value: string | undefined): string {
-  const trimmed = value?.trim().toUpperCase() ?? "";
-  if (!trimmed) return "";
-  if (trimmed.length <= 6) return maskSuffix(trimmed, 2);
-  return `${trimmed.slice(0, 4)}${"•".repeat(trimmed.length - 6)}${trimmed.slice(-2)}`;
-}
-
-function maskUpi(value: string | undefined): string {
-  const trimmed = value?.trim() ?? "";
-  if (!trimmed) return "";
-  const atIndex = trimmed.indexOf("@");
-  if (atIndex <= 0) return maskSuffix(trimmed, 3);
-  const handle = trimmed.slice(0, atIndex);
-  const domain = trimmed.slice(atIndex);
-  const prefix = handle.slice(0, Math.min(2, handle.length));
-  return `${prefix}***${domain}`;
-}
-
-function maskBankDetails(details?: BankDetails | null): {
+function serializeBankDetails(details?: BankDetails | null): {
   accountHolder: string;
   bankName: string;
   accountNumber: string;
@@ -1023,12 +996,12 @@ function maskBankDetails(details?: BankDetails | null): {
   upiName: string;
 } {
   return {
-    accountHolder: details?.accountHolder?.trim() ?? "",
-    bankName: details?.bankName?.trim() ?? "",
-    accountNumber: maskSuffix(details?.accountNumber, 4),
-    ifscCode: maskIfsc(details?.ifscCode),
-    upiId: maskUpi(details?.upiId),
-    upiName: details?.upiName?.trim() ?? "",
+    accountHolder: details?.accountHolder ?? "",
+    bankName: details?.bankName ?? "",
+    accountNumber: details?.accountNumber ?? "",
+    ifscCode: details?.ifscCode ?? "",
+    upiId: details?.upiId ?? "",
+    upiName: details?.upiName ?? "",
   };
 }
 
@@ -1219,7 +1192,7 @@ app.get("/api/admin/users/withdraw-details", adminAuth, requireAdminPermission("
           email: row.email ? String(row.email) : undefined,
           disabled: Boolean(row.disabled),
           createdAt: row.created_at,
-          bankDetails: maskBankDetails(parsedDetails),
+          bankDetails: serializeBankDetails(parsedDetails),
         };
       }),
       total: Number(countRows[0]?.total ?? 0),
@@ -1514,7 +1487,7 @@ app.get("/api/admin/users/:id/profile", adminAuth, requireAdminPermission("users
         createdAt: log.createdAt,
       })),
       paymentInfo: {
-        savedDetails: maskBankDetails(user.bankDetails),
+        savedDetails: serializeBankDetails(user.bankDetails),
         paymentOrders: paymentOrders.map((order) => ({
           _id: order._id.toHexString(),
           providerOrderId: order.providerOrderId,
@@ -1552,7 +1525,7 @@ app.get("/api/admin/users/:id/profile", adminAuth, requireAdminPermission("users
         _id: item._id.toHexString(),
         amountPaise: item.amountPaise,
         method: item.method,
-        paymentDetails: maskBankDetails(item.paymentDetails),
+        paymentDetails: serializeBankDetails(item.paymentDetails),
         status: item.status,
         adminNote: item.adminNote ?? "",
         reviewedAt: item.reviewedAt,

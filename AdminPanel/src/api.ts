@@ -35,7 +35,7 @@ export interface User {
   createdAt: string;
 }
 
-export interface MaskedBankDetails {
+export interface BankDetails {
   accountHolder: string;
   bankName: string;
   accountNumber: string;
@@ -58,7 +58,7 @@ export interface WithdrawDetailsRow {
   email?: string;
   disabled: boolean;
   createdAt: string;
-  bankDetails: MaskedBankDetails;
+  bankDetails: BankDetails;
 }
 
 export interface WithdrawDetailsResponse {
@@ -103,7 +103,7 @@ export interface UserWithdrawalItem {
   _id: string;
   amountPaise: number;
   method: "bank" | "upi";
-  paymentDetails: MaskedBankDetails;
+  paymentDetails: BankDetails;
   status: "pending" | "approved" | "rejected";
   adminNote: string;
   reviewedAt?: string;
@@ -137,7 +137,7 @@ export interface UserProfileData {
   user: User;
   statusHistory: UserStatusLogItem[];
   paymentInfo: {
-    savedDetails: MaskedBankDetails;
+    savedDetails: BankDetails;
     paymentOrders: UserPaymentOrderItem[];
   };
   referral: UserReferralSummary;

@@ -7,12 +7,14 @@ import { PromoHeroBanner } from '../../components/molecules/PromoHeroBanner';
 import { InfoModal } from '../../components/organisms/InfoModal';
 import { QuickActionGrid } from '../../components/organisms/QuickActionGrid';
 import { DEFAULT_NOTICE_TICKER } from '../../constants/funds';
+import type { PromoBanner } from '../../types/banner';
 import type { MarketItem } from '../../types/matka';
 import { formatDisplayTime, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
 import { styles } from './styles';
 
 interface HomeScreenProps {
   markets: MarketItem[];
+  banners?: readonly PromoBanner[];
   noticeMessage?: string;
   onPlaceBet: (market: MarketItem) => void;
   onOpenChart: (market: MarketItem) => void;
@@ -31,6 +33,7 @@ interface HomeScreenProps {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   markets,
+  banners,
   noticeMessage,
   onPlaceBet,
   onOpenChart,
@@ -55,7 +58,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <View style={styles.container}>
       <NoticeTicker message={noticeMessage?.trim() || DEFAULT_NOTICE_TICKER} />
-      <PromoHeroBanner onRatesPress={onOpenRates} />
+      <PromoHeroBanner banners={banners} onRatesPress={onOpenRates} />
       <QuickActionGrid
         onAddFunds={onAddFunds}
         onWithdraw={onWithdraw}

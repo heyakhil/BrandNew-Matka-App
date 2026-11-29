@@ -1,4 +1,5 @@
 import {
+  loadAccount,
   loginPlayer,
   saveProfile,
   setSessionAuthHandlers,
@@ -39,6 +40,42 @@ test('explains an unreachable API', async () => {
   await expect(loginPlayer('9876543210', 'password-123')).rejects.toThrow(
     'Cannot reach the Royal Club server. Check your connection and try again.',
   );
+});
+
+test('loads published banners with account data and tolerates a banner service outage', async () => {
+  const banners = [{
+    _id: 'banner-1', title: 'Offer', imageData: 'data:image/png;base64,AAAA',
+    active: true, sortOrder: 0, linkUrl: '',
+  }];
+  let failBanners = false;
+  globalThis.fetch = jest.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/banners') && failBanners) {
+      return Promise.reject(new TypeError('Network request failed'));
+    }
+    const payload: unknown = url.endsWith('/banners') ? banners
+      : url.endsWith('/me') ? { name: 'Player', phone: '9876543210', balancePaise: 50000 }
+      : url.endsWith('/settings') ? {} : [];
+    return Promise.resolve({
+      status: 200, ok: true, json: () => Promise.resolve(payload),
+    } as Response);
+  }) as typeof fetch;
+  try {
+    const account = await loadAccount('token');
+    expect(account.banners).toEqual(banners);
+    expect(account.balanceRupees).toBe(500);
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/banners$/),
+      expect.objectContaining({ method: 'GET', headers: { 'Content-Type': 'application/json' } }),
+    );
+
+    failBanners = true;
+    const refreshed = await loadAccount('token');
+    expect(refreshed.banners).toBeUndefined();
+    expect(refreshed.balanceRupees).toBe(500);
+  } catch (error) {
+    throw error;
+  }
 });
 
 test('shows a server error when the API is reachable', async () => {

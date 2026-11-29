@@ -23,6 +23,10 @@ The signed APK is at `android/app/build/outputs/apk/release/app-release.apk`. Ke
 
 The Android application ID is `com.mataka.royaclub`. Installing it alongside an older `com.tempapp` build creates a separate app with separate local data.
 
+### Google Play Protect at installation
+
+The “App scan recommended” dialog is controlled by Google Play Protect when it encounters an unfamiliar APK. App code, manifest flags, and release signing cannot suppress it or guarantee that it will never appear. Distribute the signed release APK with the same signing key for updates and allow Play Protect to scan it. If a warning persists incorrectly after reviewing the app and its dependencies, follow [Google's developer guidance and appeal process](https://developers.google.com/android/play-protect/warning-dev-guidance#app_scan_recommended). The APK installation permission in this app is used by the in-app updater; removing it would break that feature and does not resolve this unfamiliar-app prompt.
+
 > **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
 
 ## Step 1: Start Metro

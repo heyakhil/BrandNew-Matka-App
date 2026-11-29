@@ -1,5 +1,6 @@
 import type { BetRequest, Slip } from '../../../packages/matka-rules/src/index';
 import { MARKET_GAME_OPTIONS } from '../data/mockData';
+import type { PromoBanner } from '../types/banner';
 import type {
   BankDetails,
   BidRecord,
@@ -400,6 +401,7 @@ export async function loadAccount(
   token: string,
 ): Promise<{
   markets: MarketItem[];
+  banners?: PromoBanner[];
   bids: BidRecord[];
   transactions: WalletTransaction[];
   balanceRupees: number;
@@ -424,7 +426,7 @@ export async function loadAccount(
   };
 }> {
   try {
-    const [marketRows, betRows, entries, withdrawalRows, user, settings] = await Promise.all([
+    const [marketRows, betRows, entries, withdrawalRows, user, settings, banners] = await Promise.all([
       request<MarketResponse[]>('/markets'),
       request<BetResponse[]>('/me/bets', token),
       request<EntryResponse[]>('/me/passbook', token),
@@ -438,6 +440,7 @@ export async function loadAccount(
         bankDetails?: Partial<BankDetails> | null;
       }>('/me', token),
       request<AppSettingsResponse | null>('/settings').catch(() => null),
+      request<PromoBanner[]>('/banners').catch(() => undefined),
     ]);
     const markets: MarketItem[] = sortMarketsByOpenTime(
       marketRows.map(market => ({
@@ -545,6 +548,7 @@ export async function loadAccount(
       .map(({ sortTime: _sortTime, ...tx }) => tx);
     return {
       markets,
+      banners,
       bids,
       transactions,
       balanceRupees: user.balancePaise / 100,

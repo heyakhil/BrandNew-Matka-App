@@ -54,6 +54,7 @@ import { GameTimingScreen } from './src/screens/SidebarScreens/GameTimingScreen'
 import { NoticeScreen } from './src/screens/SidebarScreens/NoticeScreen';
 import { ProfileScreen } from './src/screens/SidebarScreens/ProfileScreen';
 import { APP_COLORS, royalMatkaTheme } from './src/theme/paperTheme';
+import type { PromoBanner } from './src/types/banner';
 import type {
   BankDetails,
   BidRecord,
@@ -183,6 +184,7 @@ export function AppShell({
     live ? [] : sortMarketsByOpenTime(INITIAL_MARKETS),
   );
   const [bids, setBids] = useState<BidRecord[]>([]);
+  const [banners, setBanners] = useState<PromoBanner[]>([]);
   const [transactions, setTransactions] =
     useState<WalletTransaction[]>(live ? [] : INITIAL_TRANSACTIONS);
   const [bankDetails, setBankDetails] = useState<BankDetails>({
@@ -259,6 +261,7 @@ export function AppShell({
     try {
       const account = await loadAccount(session.token);
       setMarkets(sortMarketsByOpenTime(account.markets));
+      if (account.banners) setBanners(account.banners);
       setBids(account.bids);
       setTransactions(account.transactions);
       setBalanceRupees(account.balanceRupees);
@@ -296,7 +299,7 @@ export function AppShell({
         onLogout?.();
       }
     }
-  }, [session, onLogout]);
+  }, [session, onLogout, applyFeatureFlags]);
 
   useEffect(() => { void refreshAccount(); }, [refreshAccount]);
 
@@ -800,6 +803,7 @@ export function AppShell({
         return (
           <HomeScreen
             markets={effectiveMarkets}
+            banners={banners}
             noticeMessage={noticeTickerText}
             onPlaceBet={market => setSelectedMarket(market)}
             onOpenChart={market => setChartMarket(market)}
