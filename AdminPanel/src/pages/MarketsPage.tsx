@@ -26,6 +26,7 @@ export function MarketsPage({
   const [openBidCustom, setOpenBidCustom] = useState(false);
   const [closeBidCustom, setCloseBidCustom] = useState(false);
   const [editingMarket, setEditingMarket] = useState<Market | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [page, setPage] = useState(1);
   const editSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -76,6 +77,25 @@ export function MarketsPage({
       onChanged("Market updated.");
     } catch (cause) {
       onError(cause);
+    }
+  }
+
+  async function deleteMarket(market: Market): Promise<void> {
+    if (
+      isDeleting ||
+      !window.confirm(`Delete "${market.name}"? This action cannot be undone.`)
+    ) {
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      await api<void>(`/admin/markets/${market._id}`, { method: "DELETE" });
+      setEditingMarket((current) => current?._id === market._id ? null : current);
+      onChanged("Market deleted.");
+    } catch (cause) {
+      onError(cause);
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -178,6 +198,8 @@ export function MarketsPage({
               market={market}
               onToggle={toggle}
               onEdit={editMarket}
+              onDelete={deleteMarket}
+              deleteDisabled={isDeleting}
             />
           ))}
         </DataTable>

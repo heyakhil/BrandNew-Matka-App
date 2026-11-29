@@ -9,7 +9,7 @@ import { QuickActionGrid } from '../../components/organisms/QuickActionGrid';
 import { DEFAULT_NOTICE_TICKER } from '../../constants/funds';
 import type { PromoBanner } from '../../types/banner';
 import type { MarketItem } from '../../types/matka';
-import { formatDisplayTime, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
+import { formatDisplayTime, formatMarketCloseTime, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
 import { styles } from './styles';
 
 interface HomeScreenProps {
@@ -110,11 +110,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 },
                 {
                   label: 'Close Result Time :',
-                  value: formatDisplayTime(closedMarket.closeTime),
+                  value: formatMarketCloseTime(closedMarket),
                 },
                 {
                   label: 'Close Bid Last Time :',
-                  value: formatDisplayTime(
+                  value: formatMarketCloseTime(
+                    closedMarket,
                     closedMarket.closeBidLastTime ?? closedMarket.closeTime,
                   ),
                 },

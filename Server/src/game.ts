@@ -224,7 +224,11 @@ export async function placeBets(
           { upsert: true, returnDocument: "after", session }
         );
         if (!day) throw new ApiError(500, "Could not open market day.");
-        const phase = bettingPhase(new Date(), market, day);
+        const now = new Date();
+        if (marketDate(now, market) !== date) {
+          throw new ApiError(409, "Market session changed. Please refresh and try again.");
+        }
+        const phase = bettingPhase(now, market, day);
         placed = requests.map((request) => {
           const accepted = acceptBet(
             phase,

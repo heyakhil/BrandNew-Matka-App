@@ -1,7 +1,6 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AdminPermission, SidebarBadges } from "../../api";
 import { pageTitle, type Tab } from "../../navigation";
-import { StatusMessage } from "../atoms";
 import { AdminHeader, AdminSidebar } from "../organisms";
 
 export function AdminLayout({
@@ -10,8 +9,6 @@ export function AdminLayout({
   permissions,
   badges,
   mobileMenuOpen,
-  error,
-  notice,
   onSelectTab,
   onOpenMobileMenu,
   onCloseMobileMenu,
@@ -23,16 +20,16 @@ export function AdminLayout({
   permissions: AdminPermission[];
   badges: SidebarBadges;
   mobileMenuOpen: boolean;
-  error: string;
-  notice: string;
   onSelectTab: (tab: Tab) => void;
   onOpenMobileMenu: () => void;
   onCloseMobileMenu: () => void;
   onLogout: () => void;
   children: ReactNode;
 }): ReactNode {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
   return (
-    <div className="shell">
+    <div className={sidebarCollapsed ? "shell sidebarCollapsed" : "shell"}>
       <AdminSidebar
         email={email}
         tab={tab}
@@ -46,11 +43,11 @@ export function AdminLayout({
       <main className="main">
         <AdminHeader
           title={pageTitle(tab)}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((current) => !current)}
           mobileMenuOpen={mobileMenuOpen}
           onOpenMobileMenu={onOpenMobileMenu}
         />
-        <StatusMessage tone="error" message={error} />
-        <StatusMessage tone="success" message={notice} />
         {children}
       </main>
     </div>

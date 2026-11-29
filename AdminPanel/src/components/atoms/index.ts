@@ -10,5 +10,4 @@ export {
   Textarea,
   ToggleSwitch,
 } from "./FormControls";
-export { StatusMessage } from "./StatusMessage";
 export { WhatsAppIcon } from "./WhatsAppIcon";

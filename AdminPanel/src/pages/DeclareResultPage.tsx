@@ -52,7 +52,7 @@ export function DeclareResultPage({
   onPage: (page: number) => void;
 }): ReactNode {
   const [marketId, setMarketId] = useState("");
-  const [date, setDate] = useState(todayInIndia);
+  const [dateOverride, setDateOverride] = useState<string | null>(null);
   const [side, setSide] = useState<"open" | "close">("open");
   const [panna, setPanna] = useState("");
   const [dateDays, setDateDays] = useState<ResultDay[]>(days);
@@ -62,6 +62,9 @@ export function DeclareResultPage({
   const [historyRows, setHistoryRows] = useState<ResultDay[]>(days);
   const [sortBy, setSortBy] = useState<ResultSortKey>("date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const selectedMarketId = marketId || markets[0]?._id || "";
+  const selectedMarket = markets.find((market) => market._id === selectedMarketId);
+  const date = dateOverride ?? selectedMarket?.sessionDate ?? todayInIndia();
 
   useEffect(() => {
     let active = true;
@@ -102,7 +105,6 @@ export function DeclareResultPage({
     void loadPreviousResults();
   }, [days, appliedSearch, loadPreviousResults]);
 
-  const selectedMarketId = marketId || markets[0]?._id || "";
   const dayByMarketId = new Map(
     dateDays
       .filter((day) => day.date === date)
@@ -250,13 +252,16 @@ export function DeclareResultPage({
       <Panel title="Declare panna">
         <p>
           The jodi is calculated from the open and close pannas. Digits are
-          stored in canonical order.
+          stored in canonical order. Overnight results use the market's opening date.
         </p>
         <form className="formGrid" onSubmit={(event) => void submit(event)}>
           <Select
             label="Market"
             value={selectedMarketId}
-            onChange={(event) => setMarketId(event.target.value)}
+            onChange={(event) => {
+              setMarketId(event.target.value);
+              setDateOverride(null);
+            }}
           >
             {markets.map((market) => (
               <option key={market._id} value={market._id}>
@@ -269,7 +274,7 @@ export function DeclareResultPage({
             type="date"
             required
             value={date}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(event) => setDateOverride(event.target.value)}
           />
           <Select
             label="Draw"

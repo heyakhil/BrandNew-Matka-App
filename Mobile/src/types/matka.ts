@@ -70,6 +70,10 @@ export interface MarketItem {
   resultLine: string;
   openTime: string;
   closeTime: string;
+  date?: string;
+  timezone?: string;
+  saturdayOpen?: boolean;
+  sundayOpen?: boolean;
   openBidLastTime?: string;
   closeBidLastTime?: string;
   status: MarketStatus;

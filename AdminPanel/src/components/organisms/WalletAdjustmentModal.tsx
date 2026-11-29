@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { api, rupees, type User } from "../../api";
 import { Button, Input, Select } from "../atoms";
 import { ModalDialog } from "../molecules";
+import { Spacer } from "../atoms/Spacer";
 
 export interface WalletActionState {
   user: User;
@@ -81,6 +82,7 @@ export function WalletAdjustmentModal({
           <option value="add">Add Money (+)</option>
           <option value="deduct">Deduct Money (-)</option>
         </Select>
+        <Spacer size={10} />
         <Input
           label="Amount (₹)"
           type="number"
@@ -91,6 +93,7 @@ export function WalletAdjustmentModal({
           placeholder="Enter whole rupee amount"
           required
         />
+        <Spacer size={10} />
         <Input
           label="Reference / Reason"
           value={reference}
@@ -98,6 +101,7 @@ export function WalletAdjustmentModal({
           placeholder="e.g. Manual deposit / Correction"
           required
         />
+        <Spacer size={12} />
         <div className="actions">
           <Button type="submit" disabled={saving}>
             {saving

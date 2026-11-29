@@ -168,6 +168,58 @@ test(
             headers: { Cookie: cookie },
           });
           assert.equal(session.status, 200);
+          await context.test("market deletion requires admin access and preserves market history", async () => {
+            try {
+              const emptyMarket: Market = {
+                ...market,
+                _id: new ObjectId(),
+                slug: `delete-test-${suffix}`,
+              };
+              await data.markets.insertOne(emptyMarket);
+              const deleteMarket = async (id: string, authenticated = true): Promise<Response> => {
+                try {
+                  return await fetch(`${api}/admin/markets/${id}`, {
+                    method: "DELETE",
+                    headers: authenticated
+                      ? { Cookie: cookie, Origin: "http://localhost:5173" }
+                      : {},
+                  });
+                } catch (error) {
+                  throw error;
+                }
+              };
+              try {
+                assert.equal((await deleteMarket(emptyMarket._id.toHexString(), false)).status, 401);
+                assert.ok(await data.markets.findOne({ _id: emptyMarket._id }));
+                assert.equal((await deleteMarket("invalid-id")).status, 400);
+                assert.equal((await deleteMarket(new ObjectId().toHexString())).status, 404);
+                assert.equal((await deleteMarket(market._id.toHexString())).status, 409);
+                assert.ok(await data.markets.findOne({ _id: market._id }));
+                assert.equal((await data.bets.find({ marketId: market._id }).toArray()).length, 2);
+                assert.equal((await data.users.findOne({ _id: user._id }))?.balancePaise, 175_000);
+
+                await data.days.insertOne({
+                  _id: new ObjectId(),
+                  marketId: emptyMarket._id,
+                  date,
+                  cancelled: false,
+                  revision: 0,
+                });
+                assert.equal((await deleteMarket(emptyMarket._id.toHexString())).status, 409);
+                assert.ok(await data.days.findOne({ marketId: emptyMarket._id }));
+                await data.days.deleteMany({ marketId: emptyMarket._id });
+
+                assert.equal((await deleteMarket(emptyMarket._id.toHexString())).status, 204);
+                assert.equal(await data.markets.findOne({ _id: emptyMarket._id }), null);
+                assert.equal((await deleteMarket(emptyMarket._id.toHexString())).status, 404);
+              } finally {
+                await data.days.deleteMany({ marketId: emptyMarket._id });
+                await data.markets.deleteOne({ _id: emptyMarket._id });
+              }
+            } catch (error) {
+              throw error;
+            }
+          });
           const phone = String(randomInt(1_000_000_000, 9_999_999_998));
           const { startRegistration, verifyRegistration } = await import("../src/registration.ts");
           let sentOtp = "";

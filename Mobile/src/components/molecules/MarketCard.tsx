@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { Icon, Text } from 'react-native-paper';
 import { APP_COLORS } from '../../theme/paperTheme';
 import type { MarketItem } from '../../types/matka';
-import { formatDisplayTime } from '../../utils/matkaHelpers';
+import { formatDisplayTime, formatMarketCloseTime } from '../../utils/matkaHelpers';
 import { GradientCircle } from '../atoms/GradientCircle';
 import { StatusBadge } from '../atoms/StatusBadge';
 
@@ -19,7 +19,7 @@ interface BidTimeProps {
 }
 
 const BidTime: React.FC<BidTimeProps> = ({ label, value }) => (
-  <View>
+  <View style={styles.bidTime}>
     <Text style={styles.timeLabel}>{label} :</Text>
     <Text style={styles.timeValue}>{value}</Text>
   </View>
@@ -53,7 +53,7 @@ export const MarketCard: React.FC<MarketCardProps> = ({
           />
           <BidTime
             label="Close Bids"
-            value={formatDisplayTime(market.closeBidLastTime ?? market.closeTime)}
+            value={formatMarketCloseTime(market, market.closeBidLastTime ?? market.closeTime)}
           />
         </View>
       </View>
@@ -108,15 +108,21 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   timings: {
+    alignSelf: 'stretch',
     flexDirection: 'row',
     gap: 12,
   },
+  bidTime: {
+    flex: 1,
+  },
   timeLabel: {
+    textAlign: 'center',
     color: APP_COLORS.textSecondary,
     fontSize: 12,
     lineHeight: 15,
   },
   timeValue: {
+    textAlign: 'center',
     color: APP_COLORS.textSecondary,
     fontSize: 13,
     lineHeight: 16,

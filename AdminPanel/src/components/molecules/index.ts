@@ -5,5 +5,6 @@ export { Panel } from "./Panel";
 export { PermissionSelector } from "./PermissionSelector";
 export { RichTextEditor } from "./RichTextEditor";
 export { SingleAnkCard } from "./SingleAnkCard";
+export { SnackbarMessage } from "./SnackbarMessage";
 export { StatCard } from "./StatCard";
 export { SummaryStrip } from "./SummaryStrip";

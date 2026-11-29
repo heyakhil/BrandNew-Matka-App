@@ -31,6 +31,126 @@ button:disabled {
 button:hover:not(:disabled) {
   border-color: #c50086;
 }
+.adminSnackbar {
+  --snackbar-accent: #4f46e5;
+  position: relative;
+  width: min(100%, calc(100vw - 24px));
+  margin: 14px auto 0;
+  overflow: hidden;
+  border: 1px solid #ffffff26;
+  border-radius: 14px;
+  background: #211d36;
+  color: #ffffff;
+  box-shadow: 0 14px 36px #15112d42, 0 3px 10px #15112d26;
+  animation: adminSnackbarEnter 180ms ease-out;
+}
+.adminSnackbar--success {
+  --snackbar-accent: #25b776;
+}
+.adminSnackbar--error {
+  --snackbar-accent: #ff6262;
+}
+.adminSnackbar--warning {
+  --snackbar-accent: #f2b84b;
+}
+.adminSnackbarContent {
+  display: flex;
+  min-height: 62px;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 12px 13px 15px;
+}
+.adminSnackbarIcon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--snackbar-accent) 20%, transparent);
+  color: var(--snackbar-accent);
+}
+.adminSnackbarContent p {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.adminSnackbarClose {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #d7d3e7;
+}
+.adminSnackbarClose:hover:not(:disabled) {
+  border: 0;
+  background: #ffffff14;
+  color: #ffffff;
+}
+.adminSnackbarClose:focus-visible {
+  outline: 2px solid var(--snackbar-accent);
+  outline-offset: 1px;
+}
+.adminSnackbarProgress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  transform-origin: left;
+  background: var(--snackbar-accent);
+  animation-name: adminSnackbarProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes adminSnackbarEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes adminSnackbarProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 480px) {
+  .adminSnackbar {
+    margin-top: max(10px, env(safe-area-inset-top));
+    border-radius: 12px;
+  }
+  .adminSnackbarContent {
+    min-height: 58px;
+    gap: 9px;
+    padding: 11px 10px 12px 12px;
+  }
+  .adminSnackbarContent p {
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adminSnackbar {
+    animation: none;
+  }
+  .adminSnackbarProgress {
+    animation: none;
+  }
+}
 .buttonWithIcon {
   display: inline-flex;
   align-items: center;
@@ -51,6 +171,7 @@ button:hover:not(:disabled) {
 }
 .sidebar {
   width: 245px;
+  flex-shrink: 0;
   height: 100vh;
   position: sticky;
   top: 0;
@@ -204,7 +325,25 @@ button:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   margin-bottom: 28px;
+}
+.main header > div {
+  flex: 1;
+  min-width: 0;
+}
+.desktopMenuButton {
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  padding: 0;
+}
+@media (min-width: 801px) {
+  .shell.sidebarCollapsed .sidebar {
+    display: none;
+  }
 }
 .main header small {
   color: #a06218;
@@ -1195,19 +1334,6 @@ th {
   color: #242776;
   letter-spacing: 0.04em;
 }
-.message {
-  padding: 12px 15px;
-  border-radius: 9px;
-  margin: 0 0 18px;
-}
-.message.error {
-  background: #fff0ed;
-  color: #a72b24;
-}
-.message.success {
-  background: #e4f6eb;
-  color: #14754b;
-}
 .loginPage {
   min-height: 100vh;
   display: grid;
@@ -1273,6 +1399,9 @@ th {
   }
 }
 @media (max-width: 800px) {
+  .desktopMenuButton {
+    display: none;
+  }
   body.menuOpen {
     overflow: hidden;
   }

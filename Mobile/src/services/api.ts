@@ -36,6 +36,10 @@ interface MarketResponse {
   name: string;
   openTime: string;
   closeTime: string;
+  date?: string;
+  timezone?: string;
+  saturdayOpen?: boolean;
+  sundayOpen?: boolean;
   openBidLastTime: string;
   closeBidLastTime: string;
   line: string;
@@ -449,6 +453,10 @@ export async function loadAccount(
         resultLine: market.line,
         openTime: market.openTime,
         closeTime: market.closeTime,
+        date: market.date,
+        timezone: market.timezone,
+        saturdayOpen: market.saturdayOpen,
+        sundayOpen: market.sundayOpen,
         openBidLastTime: market.openBidLastTime,
         closeBidLastTime: market.closeBidLastTime,
         status:

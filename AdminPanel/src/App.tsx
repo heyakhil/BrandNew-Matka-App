@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { SnackbarInjectedProps } from "react-snackbar-alert";
 import {
   api,
   type AdminPermission,
@@ -39,12 +40,10 @@ import {
   WithdrawalsPage,
 } from "./pages";
 
-export function App(): ReactNode {
+export function App({ createSnackbar }: SnackbarInjectedProps): ReactNode {
   const [email, setEmail] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [tab, setTab] = useState<Tab>(tabFromLocation);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [markets, setMarkets] = useState<Market[]>([]);
   const [history, setHistory] = useState<ResultDay[]>([]);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -58,6 +57,24 @@ export function App(): ReactNode {
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const activeTabRef = useRef<Tab>(tab);
+
+  const changed = useCallback(
+    (message: string): void => {
+      createSnackbar({ message, theme: "success" });
+      setRefresh((value) => value + 1);
+    },
+    [createSnackbar]
+  );
+
+  const failed = useCallback(
+    (cause: unknown): void => {
+      createSnackbar({
+        message: cause instanceof Error ? cause.message : "Request failed.",
+        theme: "error",
+      });
+    },
+    [createSnackbar]
+  );
 
   useEffect(() => {
     activeTabRef.current = tab;
@@ -125,7 +142,6 @@ export function App(): ReactNode {
           ? current
           : firstPermittedTab(session.permissions)
       );
-      setError("");
     } catch (cause) {
       if (
         cause instanceof Error &&
@@ -134,14 +150,14 @@ export function App(): ReactNode {
       ) {
         setEmail(null);
       } else {
-        setError(
-          cause instanceof Error ? cause.message : "Unable to load data."
+        failed(
+          cause instanceof Error ? cause : new Error("Unable to load data.")
         );
       }
     } finally {
       setCheckingSession(false);
     }
-  }, [historyPage]);
+  }, [failed, historyPage]);
 
   useEffect(() => {
     void load();
@@ -175,8 +191,6 @@ export function App(): ReactNode {
   useEffect(() => {
     const onHashChange = (): void => {
       setTab(tabFromLocation());
-      setError("");
-      setNotice("");
     };
     window.addEventListener("hashchange", onHashChange);
     if (!window.location.hash) {
@@ -189,17 +203,6 @@ export function App(): ReactNode {
     document.body.classList.toggle("menuOpen", mobileMenuOpen);
     return () => document.body.classList.remove("menuOpen");
   }, [mobileMenuOpen]);
-
-  const changed = useCallback((message: string): void => {
-    setNotice(message);
-    setError("");
-    setRefresh((value) => value + 1);
-  }, []);
-
-  const failed = useCallback((cause: unknown): void => {
-    setError(cause instanceof Error ? cause.message : "Request failed.");
-    setNotice("");
-  }, []);
 
   async function logout(): Promise<void> {
     try {
@@ -224,6 +227,7 @@ export function App(): ReactNode {
   if (email === null) {
     return (
       <LoginPage
+        onError={failed}
         onSuccess={(address) => {
           setEmail(address);
           setCheckingSession(false);
@@ -337,12 +341,8 @@ export function App(): ReactNode {
       permissions={permissions}
       badges={sidebarBadges}
       mobileMenuOpen={mobileMenuOpen}
-      error={error}
-      notice={notice}
       onSelectTab={(nextTab) => {
         setTab(nextTab);
-        setError("");
-        setNotice("");
         setMobileMenuOpen(false);
       }}
       onOpenMobileMenu={() => setMobileMenuOpen(true)}

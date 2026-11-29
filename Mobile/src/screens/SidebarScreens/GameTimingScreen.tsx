@@ -3,7 +3,7 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { Card, Text } from 'react-native-paper';
 import { APP_COLORS } from '../../theme/paperTheme';
 import type { MarketItem } from '../../types/matka';
-import { formatDisplayTime, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
+import { formatDisplayTime, formatMarketCloseTime, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
 
 interface GameTimingScreenProps {
   markets: MarketItem[];
@@ -71,7 +71,7 @@ export const GameTimingScreen: React.FC<GameTimingScreenProps> = ({
                   :
                 </Text>
                 <Text variant="bodyMedium" style={styles.timeValue}>
-                  {formatDisplayTime(item.closeTime)}
+                  {formatMarketCloseTime(item)}
                 </Text>
               </View>
 
@@ -83,7 +83,7 @@ export const GameTimingScreen: React.FC<GameTimingScreenProps> = ({
                   :
                 </Text>
                 <Text variant="bodyMedium" style={styles.timeValue}>
-                  {formatDisplayTime(item.closeBidLastTime ?? item.closeTime)}
+                  {formatMarketCloseTime(item, item.closeBidLastTime ?? item.closeTime)}
                 </Text>
               </View>
             </Card.Content>

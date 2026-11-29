@@ -431,6 +431,18 @@ export function formatDisplayTime(time: string | undefined): string {
   return `${String(hours12).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${period}`;
 }
 
+export function formatMarketCloseTime(
+  market: Pick<MarketItem, 'openTime' | 'closeTime'>,
+  time: string = market.closeTime,
+): string {
+  const open = parseTimeMinutes(market.openTime);
+  const close = parseTimeMinutes(market.closeTime);
+  const value = parseTimeMinutes(time);
+  const nextDay = open !== Number.MAX_SAFE_INTEGER &&
+    close !== Number.MAX_SAFE_INTEGER && close <= open && value <= close;
+  return `${formatDisplayTime(time)}${nextDay ? ' (+1 day)' : ''}`;
+}
+
 export function sortMarketsByOpenTime<
   T extends { openTime: string; closeTime?: string; name?: string },
 >(markets: readonly T[]): T[] {
@@ -443,10 +455,13 @@ export function sortMarketsByOpenTime<
   });
 }
 
-function currentIndiaMinutes(now: Date): number {
+function marketLocalParts(now: Date, timezone = 'Asia/Kolkata'): { date: string; minutes: number } {
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',
@@ -454,31 +469,60 @@ function currentIndiaMinutes(now: Date): number {
     const hour = Number(parts.find(p => p.type === 'hour')?.value ?? 'NaN');
     const minute = Number(parts.find(p => p.type === 'minute')?.value ?? 'NaN');
     if (Number.isFinite(hour) && Number.isFinite(minute)) {
-      return hour * 60 + minute;
+      const part = (type: string): string => parts.find(p => p.type === type)?.value ?? '';
+      return {
+        date: `${part('year')}-${part('month')}-${part('day')}`,
+        minutes: hour * 60 + minute,
+      };
     }
   } catch {
-    // Fallback to device local time
+    // Preserve Indian market time on devices without Intl timezone support.
   }
-  return now.getHours() * 60 + now.getMinutes();
+  const indiaTime = new Date(now.getTime() + 330 * 60_000);
+  return {
+    date: indiaTime.toISOString().slice(0, 10),
+    minutes: indiaTime.getUTCHours() * 60 + indiaTime.getUTCMinutes(),
+  };
+}
+
+export function marketSessionDate(
+  market: Pick<MarketItem, 'openTime' | 'closeTime' | 'timezone'>,
+  now: Date = new Date(),
+): string {
+  const local = marketLocalParts(now, market.timezone);
+  if (parseTimeMinutes(market.closeTime) <= parseTimeMinutes(market.openTime) &&
+      local.minutes < parseTimeMinutes(market.closeTime)) {
+    const previous = new Date(`${local.date}T00:00:00Z`);
+    previous.setUTCDate(previous.getUTCDate() - 1);
+    return previous.toISOString().slice(0, 10);
+  }
+  return local.date;
 }
 
 export function resolveLiveMarketStatus(
   market: Pick<
     MarketItem,
-    'openTime' | 'closeTime' | 'openBidLastTime' | 'closeBidLastTime' | 'status'
+    'openTime' | 'closeTime' | 'openBidLastTime' | 'closeBidLastTime' | 'status' |
+    'date' | 'timezone' | 'saturdayOpen' | 'sundayOpen'
   >,
   now: Date = new Date(),
 ): MarketStatus {
-  if (market.status === 'closed') {
+  const date = marketSessionDate(market, now);
+  const nextSession = Boolean(market.date && date > market.date);
+  const status = nextSession ? 'open_running' : market.status;
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  if (status === 'closed' ||
+      (weekday === 6 && market.saturdayOpen === false) ||
+      (weekday === 0 && market.sundayOpen === false)) {
     return 'closed';
   }
   const open = parseTimeMinutes(market.openTime);
   const close = parseTimeMinutes(market.closeTime);
   if (open === Number.MAX_SAFE_INTEGER || close === Number.MAX_SAFE_INTEGER) {
-    return market.status;
+    return status;
   }
   const isOvernight = close <= open;
-  const localMinutes = currentIndiaMinutes(now);
+  const localMinutes = marketLocalParts(now, market.timezone).minutes;
   const elapsed = isOvernight && localMinutes < close ? localMinutes + 1440 : localMinutes;
 
   const rawOpenBid = parseTimeMinutes(market.openBidLastTime ?? market.openTime);
@@ -499,8 +543,8 @@ export function resolveLiveMarketStatus(
   if (elapsed >= closeCutoff) {
     return 'closed';
   }
-  if (elapsed >= openCutoff && market.status === 'open_running') {
+  if (elapsed >= openCutoff && status === 'open_running') {
     return 'close_running';
   }
-  return market.status;
+  return status;
 }

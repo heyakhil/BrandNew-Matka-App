@@ -54,7 +54,7 @@ export function AdminSidebar({
         aria-label="Close navigation"
         onClick={onCloseMobileMenu}
       />
-      <aside className={mobileMenuOpen ? "sidebar mobileOpen" : "sidebar"}>
+      <aside id="admin-sidebar" className={mobileMenuOpen ? "sidebar mobileOpen" : "sidebar"}>
         <BrandLogo
           action={
             <Button

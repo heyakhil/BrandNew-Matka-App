@@ -4,6 +4,7 @@ export interface Market {
   name: string;
   openTime: string;
   closeTime: string;
+  sessionDate?: string;
   openBidLastTime?: string;
   closeBidLastTime?: string;
   cutoffMinutes?: number;

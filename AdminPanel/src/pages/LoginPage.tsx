@@ -1,21 +1,21 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
-import { BrandLogo, Button, Input, StatusMessage } from "../components/atoms";
+import { BrandLogo, Button, Input } from "../components/atoms";
 
 export function LoginPage({
   onSuccess,
+  onError,
 }: {
   onSuccess: (email: string) => void;
+  onError: (cause: unknown) => void;
 }): ReactNode {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setBusy(true);
-    setError("");
     try {
       const session = await api<{ email: string }>("/admin/login", {
         method: "POST",
@@ -23,7 +23,7 @@ export function LoginPage({
       });
       onSuccess(session.email);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Login failed.");
+      onError(cause);
     } finally {
       setBusy(false);
     }
@@ -35,7 +35,6 @@ export function LoginPage({
         <BrandLogo className="brand loginBrand" />
         <h1>Welcome back</h1>
         <p>Sign in to manage markets and results.</p>
-        <StatusMessage tone="error" message={error} />
         <Input
           label="Email address"
           type="email"

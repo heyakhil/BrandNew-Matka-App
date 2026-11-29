@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   BackHandler,
@@ -70,6 +70,7 @@ import type {
 import {
   formatRupees,
   resolveLiveMarketStatus,
+  marketSessionDate,
   sortMarketsByOpenTime,
 } from './src/utils/matkaHelpers';
 import {
@@ -244,6 +245,10 @@ export function AppShell({
     const now = new Date(clockTick);
     return markets.map(market => {
       const nextStatus = resolveLiveMarketStatus(market, now);
+      const date = marketSessionDate(market, now);
+      if (market.date && date > market.date) {
+        return { ...market, date, status: nextStatus, resultLine: '***-**-***' };
+      }
       return nextStatus === market.status ? market : { ...market, status: nextStatus };
     });
   }, [live, markets, clockTick]);
@@ -302,6 +307,15 @@ export function AppShell({
   }, [session, onLogout, applyFeatureFlags]);
 
   useEffect(() => { void refreshAccount(); }, [refreshAccount]);
+
+  const lastSessionRefreshTick = useRef<number | null>(null);
+  useEffect(() => {
+    if (live && lastSessionRefreshTick.current !== clockTick && markets.some(market => market.date &&
+        marketSessionDate(market, new Date(clockTick)) > market.date)) {
+      lastSessionRefreshTick.current = clockTick;
+      void refreshAccount();
+    }
+  }, [live, markets, clockTick, refreshAccount]);
 
   useEffect(() => {
     let active = true;

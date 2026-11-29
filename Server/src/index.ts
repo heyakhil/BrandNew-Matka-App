@@ -358,6 +358,7 @@ app.get("/api/markets", async (_request, response) => {
           name: market.name,
           openTime: market.openTime,
           closeTime: market.closeTime,
+          timezone: market.timezone,
           openBidLastTime:
             market.openBidLastTime ??
             cutoffTime(market.openTime, market.cutoffMinutes),
@@ -1382,7 +1383,12 @@ app.post(
 
 app.get("/api/admin/markets", adminAuth, requireAnyAdminPermission(["markets", "results"]), async (_request, response) => {
   try {
-    response.json(await data.markets.find().sort({ openTime: 1 }).toArray());
+    const markets = await data.markets.find().sort({ openTime: 1 }).toArray();
+    const now = new Date();
+    response.json(markets.map((market) => ({
+      ...market,
+      sessionDate: marketDate(now, market),
+    })));
   } catch (error) {
     handleError(error, response);
   }
@@ -1737,6 +1743,25 @@ app.patch("/api/admin/markets/:id", adminAuth, requireAdminPermission("markets")
     if (!market) throw new ApiError(404, "Market not found.");
     response.json(market);
   } catch (error) {
+    handleError(error, response);
+  }
+});
+
+app.delete("/api/admin/markets/:id", adminAuth, requireAdminPermission("markets"), async (request, response) => {
+  try {
+    const id = new ObjectId(objectIdSchema.parse(request.params.id));
+    const { deletedCount } = await data.markets.deleteOne({ _id: id });
+    if (!deletedCount) throw new ApiError(404, "Market not found.");
+    response.status(204).end();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ER_ROW_IS_REFERENCED_2"
+    ) {
+      handleError(new ApiError(409, "Markets with bets or results cannot be deleted. Turn off the market instead."), response);
+      return;
+    }
     handleError(error, response);
   }
 });

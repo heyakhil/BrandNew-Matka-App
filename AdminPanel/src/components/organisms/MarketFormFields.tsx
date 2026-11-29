@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Market } from "../../api";
+import { timeMinutes, type Market } from "../../api";
 import { AmPmTimeInput, Input, Select } from "../atoms";
 
 export type MarketFormValues = Pick<
@@ -35,6 +35,10 @@ export function MarketFormFields({
   onSaturdayOpenChange: (value: boolean) => void;
   onSundayOpenChange: (value: boolean) => void;
 }): ReactNode {
+  const closesNextDay = timeMinutes(values.closeTime) <= timeMinutes(values.openTime);
+  const closeBidNextDay = closesNextDay &&
+    timeMinutes(values.closeBidLastTime ?? values.closeTime) <= timeMinutes(values.closeTime);
+
   return (
     <>
       <Input
@@ -60,12 +64,12 @@ export function MarketFormFields({
         onChange={onOpenBidLastTimeChange}
       />
       <AmPmTimeInput
-        label="Close time"
+        label={closesNextDay ? "Close time (next day)" : "Close time"}
         value={values.closeTime}
         onChange={onCloseTimeChange}
       />
       <AmPmTimeInput
-        label="Close bid last time"
+        label={closeBidNextDay ? "Close bid last time (next day)" : "Close bid last time"}
         value={values.closeBidLastTime ?? values.closeTime}
         onChange={onCloseBidLastTimeChange}
       />
