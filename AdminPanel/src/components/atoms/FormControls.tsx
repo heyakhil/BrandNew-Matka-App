@@ -2,6 +2,7 @@ import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
+  SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
 
@@ -32,7 +33,7 @@ export function Select({
   label,
   children,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & {
+}: SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   children: ReactNode;
 }): ReactNode {
@@ -97,8 +98,10 @@ export function AmPmTimeInput({
           value={hour12}
           onChange={(event) => onChange(toTime24(event.target.value, minute, period))}
         >
-          {HOURS_12.map((h) => (
-            <option key={h} value={h}>{h}</option>
+          {HOURS_12.map((hour) => (
+            <option key={hour} value={hour}>
+              {hour}
+            </option>
           ))}
         </select>
         <select
@@ -106,8 +109,10 @@ export function AmPmTimeInput({
           value={minute}
           onChange={(event) => onChange(toTime24(hour12, event.target.value, period))}
         >
-          {MINUTES_60.map((m) => (
-            <option key={m} value={m}>{m}</option>
+          {MINUTES_60.map((min) => (
+            <option key={min} value={min}>
+              {min}
+            </option>
           ))}
         </select>
         <select
@@ -122,5 +127,45 @@ export function AmPmTimeInput({
         </select>
       </div>
     </div>
+  );
+}
+
+export function ToggleSwitch({
+  label,
+  checked,
+  onChange,
+  description,
+  dangerWhenOn = false,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  description?: string;
+  dangerWhenOn?: boolean;
+}): ReactNode {
+  const statusClass = checked
+    ? dangerWhenOn
+      ? "toggleStatus danger"
+      : "toggleStatus active"
+    : "toggleStatus";
+  return (
+    <label className="toggleCard">
+      <div className="toggleMeta">
+        <span className="toggleTitle">{label}</span>
+        {description ? <small className="toggleDesc">{description}</small> : null}
+      </div>
+      <div className="toggleControl">
+        <span className={statusClass}>{checked ? "Enabled" : "Disabled"}</span>
+        <input
+          type="checkbox"
+          className="toggleInput"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span className="toggleTrack" aria-hidden="true">
+          <span className="toggleThumb" />
+        </span>
+      </div>
+    </label>
   );
 }

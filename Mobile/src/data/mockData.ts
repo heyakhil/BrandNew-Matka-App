@@ -15,10 +15,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '11:55 PM',
     status: 'open_running',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '***-**-***' },
-      { date: '15 Nov', result: '128-15-456' },
-    ],
+    recentChart: [],
   },
   {
     id: 'sitarani-night',
@@ -30,11 +27,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     category: 'main',
     jodiChartUrl: 'https://royalclubmatka.com/charts/sitarani-night-jodi',
     pannaChartUrl: 'https://royalclubmatka.com/charts/sitarani-night-panna',
-    recentChart: [
-      { date: '16 Nov', result: '470-1*-***' },
-      { date: '15 Nov', result: '258-59-135' },
-      { date: '14 Nov', result: '139-38-440' },
-    ],
+    recentChart: [],
   },
   {
     id: 'sridevi-night',
@@ -46,11 +39,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     category: 'main',
     jodiChartUrl: 'https://royalclubmatka.com/charts/sitarani-night-jodi',
     pannaChartUrl: 'https://royalclubmatka.com/charts/sitarani-night-panna',
-    recentChart: [
-      { date: '16 Nov', result: '133-7*-***' },
-      { date: '15 Nov', result: '577-99-667' },
-      { date: '14 Nov', result: '349-62-200' },
-    ],
+    recentChart: [],
   },
   {
     id: 'thalaiva-night',
@@ -60,11 +49,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '08:30 PM',
     status: 'open_running',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '***-**-***' },
-      { date: '15 Nov', result: '479-02-499' },
-      { date: '14 Nov', result: '458-74-239' },
-    ],
+    recentChart: [],
   },
   {
     id: 'sridevi',
@@ -74,11 +59,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '12:35 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '577-99-667' },
-      { date: '15 Nov', result: '236-10-488' },
-      { date: '14 Nov', result: '117-97-359' },
-    ],
+    recentChart: [],
   },
   {
     id: 'time-bazar',
@@ -88,11 +69,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '02:00 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '589-20-578' },
-      { date: '15 Nov', result: '799-53-689' },
-      { date: '14 Nov', result: '378-80-136' },
-    ],
+    recentChart: [],
   },
   {
     id: 'madhur-day',
@@ -102,10 +79,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '02:30 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '799-53-689' },
-      { date: '15 Nov', result: '480-23-300' },
-    ],
+    recentChart: [],
   },
   {
     id: 'milan-day',
@@ -115,10 +89,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '05:00 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '378-80-136' },
-      { date: '15 Nov', result: '289-90-479' },
-    ],
+    recentChart: [],
   },
   {
     id: 'rajdhani-day',
@@ -128,7 +99,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '05:10 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [{ date: '16 Nov', result: '289-90-479' }],
+    recentChart: [],
   },
   {
     id: 'supreme-day',
@@ -138,7 +109,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '05:35 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [{ date: '16 Nov', result: '236-10-488' }],
+    recentChart: [],
   },
   {
     id: 'kalyan',
@@ -148,10 +119,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '06:15 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [
-      { date: '16 Nov', result: '359-78-350' },
-      { date: '15 Nov', result: '458-74-239' },
-    ],
+    recentChart: [],
   },
   {
     id: 'madhur-night',
@@ -161,7 +129,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '10:30 PM',
     status: 'open_running',
     category: 'main',
-    recentChart: [{ date: '15 Nov', result: '128-15-456' }],
+    recentChart: [],
   },
   {
     id: 'supreme-night',
@@ -171,7 +139,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '10:45 PM',
     status: 'open_running',
     category: 'main',
-    recentChart: [{ date: '15 Nov', result: '368-70-299' }],
+    recentChart: [],
   },
   {
     id: 'milan-night',
@@ -181,7 +149,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '11:00 PM',
     status: 'open_running',
     category: 'main',
-    recentChart: [{ date: '15 Nov', result: '248-41-560' }],
+    recentChart: [],
   },
   {
     id: 'rajdhani-night',
@@ -191,7 +159,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '11:45 PM',
     status: 'open_running',
     category: 'main',
-    recentChart: [{ date: '15 Nov', result: '149-47-250' }],
+    recentChart: [],
   },
   {
     id: 'main-bazar',
@@ -201,7 +169,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '12:05 AM',
     status: 'open_running',
     category: 'main',
-    recentChart: [{ date: '15 Nov', result: '479-02-499' }],
+    recentChart: [],
   },
   {
     id: 'madhur-morning',
@@ -211,7 +179,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '12:30 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [{ date: '16 Nov', result: '117-97-359' }],
+    recentChart: [],
   },
   {
     id: 'main-sridevi-day',
@@ -221,7 +189,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '02:15 PM',
     status: 'closed',
     category: 'main',
-    recentChart: [{ date: '16 Nov', result: '480-23-300' }],
+    recentChart: [],
   },
   {
     id: 'jackpot-0830pm',
@@ -231,7 +199,7 @@ export const INITIAL_MARKETS: MarketItem[] = [
     closeTime: '08:30 PM',
     status: 'open_running',
     category: 'jackpot',
-    recentChart: [{ date: '16 Nov', result: '74' }],
+    recentChart: [],
   },
 ];
 
@@ -322,8 +290,10 @@ export const INITIAL_TRANSACTIONS: WalletTransaction[] = [
   {
     id: 'tx-1',
     type: 'deposit',
-    title: 'Welcome Bonus',
+    title: 'Deposit ( Demo Account : Welcome Bonus Credited )',
     amountRupees: 1000,
+    beforeBalance: 0,
+    afterBalance: 1000,
     status: 'Completed',
     timestamp: 'Today, 07:00 PM',
   },

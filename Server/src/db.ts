@@ -18,6 +18,7 @@ export interface BankDetails {
   accountNumber?: string;
   ifscCode?: string;
   upiId?: string;
+  upiName?: string;
 }
 
 export interface User {
@@ -44,9 +45,13 @@ export interface Market {
   name: string;
   openTime: string;
   closeTime: string;
+  openBidLastTime?: string;
+  closeBidLastTime?: string;
   timezone: string;
   cutoffMinutes: number;
   active: boolean;
+  saturdayOpen?: boolean;
+  sundayOpen?: boolean;
   rateCard: RateCard;
   limits: StakeLimits;
   jodiChartUrl?: string;
@@ -90,6 +95,7 @@ export interface WalletEntry {
   balanceAfterPaise: number;
   kind: "bet" | "win" | "reversal" | "refund" | "adjustment";
   referenceId: string;
+  particulars?: string;
   createdAt: Date;
 }
 
@@ -114,13 +120,24 @@ export interface BetBatch {
 }
 
 export const ADMIN_PERMISSIONS = [
+  "dashboard",
   "users",
+  "users.manage",
+  "users.wallet",
   "markets",
+  "market.chart",
+  "market.records",
   "results",
-  "transactions",
+  "market.winners",
+  "market.data",
   "reports",
-  "settings",
+  "transactions",
+  "withdrawals.approve",
+  "banners",
+  "notifications",
+  "appUpdate",
   "content",
+  "settings",
   "staff",
 ] as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -134,6 +151,16 @@ export interface AppSettings {
   withdrawalEnd: string;
   firstDepositBonusPercent: number;
   referralBonusPaise: number;
+  whatsappNumber: string;
+  telegramLink: string;
+  withdrawTerms?: string;
+  noticeTickerText?: string;
+  noticeBoardHtml?: string;
+  withdrawEnabled: boolean;
+  upiWithdrawEnabled: boolean;
+  whatsappEnabled: boolean;
+  telegramEnabled: boolean;
+  maintenanceMode: boolean;
 }
 
 export interface Banner {
@@ -163,6 +190,20 @@ export interface UserFcmToken {
   updatedAt: Date;
 }
 
+export interface AppRelease {
+  _id: ObjectId;
+  versionCode: number;
+  versionName: string;
+  releaseNotes: string;
+  fileName: string;
+  storageName: string;
+  fileSizeBytes: number;
+  sha256: string;
+  forceUpdate: boolean;
+  active: boolean;
+  createdAt: Date;
+}
+
 export interface WithdrawalRequest {
   _id: ObjectId;
   userId: ObjectId;
@@ -173,6 +214,16 @@ export interface WithdrawalRequest {
   adminNote?: string;
   reviewedBy?: ObjectId;
   reviewedAt?: Date;
+  createdAt: Date;
+}
+
+export interface UserStatusLog {
+  _id: ObjectId;
+  userId: ObjectId;
+  action: "block" | "unblock";
+  reason: string;
+  actorId: ObjectId;
+  actorName: string;
   createdAt: Date;
 }
 
@@ -188,7 +239,9 @@ type Table =
   | "app_settings"
   | "banners"
   | "notifications"
-  | "user_fcm_tokens";
+  | "user_fcm_tokens"
+  | "app_releases"
+  | "user_status_logs";
 type JsonField =
   | "rateCard"
   | "limits"
@@ -209,9 +262,21 @@ const jsonFields = new Set<string>([
   "bankDetails",
   "paymentDetails",
 ] satisfies JsonField[]);
-const idFields = new Set(["_id", "userId", "marketId", "referredBy", "reviewedBy"]);
+const idFields = new Set(["_id", "userId", "marketId", "referredBy", "reviewedBy", "actorId"]);
 const dateFields = new Set(["createdAt", "openDeclaredAt", "closeDeclaredAt", "updatedAt", "reviewedAt"]);
-const booleanFields = new Set(["disabled", "active", "cancelled"]);
+const booleanFields = new Set([
+  "disabled",
+  "active",
+  "cancelled",
+  "forceUpdate",
+  "saturdayOpen",
+  "sundayOpen",
+  "withdrawEnabled",
+  "upiWithdrawEnabled",
+  "whatsappEnabled",
+  "telegramEnabled",
+  "maintenanceMode",
+]);
 const columns: Record<Table, readonly string[]> = {
   users: [
     "_id",
@@ -236,9 +301,13 @@ const columns: Record<Table, readonly string[]> = {
     "name",
     "openTime",
     "closeTime",
+    "openBidLastTime",
+    "closeBidLastTime",
     "timezone",
     "cutoffMinutes",
     "active",
+    "saturdayOpen",
+    "sundayOpen",
     "rateCard",
     "limits",
     "jodiChartUrl",
@@ -274,6 +343,7 @@ const columns: Record<Table, readonly string[]> = {
     "balanceAfterPaise",
     "kind",
     "referenceId",
+    "particulars",
     "createdAt",
   ],
   payment_orders: [
@@ -315,6 +385,16 @@ const columns: Record<Table, readonly string[]> = {
     "withdrawalEnd",
     "firstDepositBonusPercent",
     "referralBonusPaise",
+    "whatsappNumber",
+    "telegramLink",
+    "withdrawTerms",
+    "noticeTickerText",
+    "noticeBoardHtml",
+    "withdrawEnabled",
+    "upiWithdrawEnabled",
+    "whatsappEnabled",
+    "telegramEnabled",
+    "maintenanceMode",
   ],
   banners: [
     "_id",
@@ -327,6 +407,28 @@ const columns: Record<Table, readonly string[]> = {
   ],
   notifications: ["_id", "title", "description", "topic", "active", "createdAt"],
   user_fcm_tokens: ["_id", "userId", "token", "platform", "updatedAt"],
+  app_releases: [
+    "_id",
+    "versionCode",
+    "versionName",
+    "releaseNotes",
+    "fileName",
+    "storageName",
+    "fileSizeBytes",
+    "sha256",
+    "forceUpdate",
+    "active",
+    "createdAt",
+  ],
+  user_status_logs: [
+    "_id",
+    "userId",
+    "action",
+    "reason",
+    "actorId",
+    "actorName",
+    "createdAt",
+  ],
 };
 const column = (field: string): string =>
   field === "_id"
@@ -675,24 +777,29 @@ export function collections() {
     banners: new SqlCollection<Banner>("banners"),
     notifications: new SqlCollection<Notification>("notifications"),
     fcmTokens: new SqlCollection<UserFcmToken>("user_fcm_tokens"),
+    appReleases: new SqlCollection<AppRelease>("app_releases"),
+    userStatusLogs: new SqlCollection<UserStatusLog>("user_status_logs"),
   };
 }
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS users (id CHAR(24) PRIMARY KEY, email VARCHAR(255) UNIQUE, name VARCHAR(80), phone VARCHAR(10) UNIQUE, dob CHAR(10), referral_code VARCHAR(16) UNIQUE, referred_by CHAR(24), password_hash VARCHAR(255) NOT NULL, password_version INT NOT NULL DEFAULT 0, role ENUM('admin','player') NOT NULL, admin_permissions JSON, disabled BOOLEAN NOT NULL DEFAULT FALSE, balance_paise BIGINT NOT NULL DEFAULT 0, created_at DATETIME(3) NOT NULL, INDEX idx_users_role_created (role, created_at), FOREIGN KEY (referred_by) REFERENCES users(id)) ENGINE=InnoDB`,
-  `CREATE TABLE IF NOT EXISTS markets (id CHAR(24) PRIMARY KEY, slug VARCHAR(100) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, open_time CHAR(5) NOT NULL, close_time CHAR(5) NOT NULL, timezone VARCHAR(64) NOT NULL, cutoff_minutes INT NOT NULL, active BOOLEAN NOT NULL, rate_card JSON NOT NULL, limits JSON NOT NULL, jodi_chart_url VARCHAR(500), panna_chart_url VARCHAR(500), INDEX idx_markets_active_time (active, open_time)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS markets (id CHAR(24) PRIMARY KEY, slug VARCHAR(100) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, open_time CHAR(5) NOT NULL, close_time CHAR(5) NOT NULL, open_bid_last_time CHAR(5), close_bid_last_time CHAR(5), timezone VARCHAR(64) NOT NULL, cutoff_minutes INT NOT NULL, active BOOLEAN NOT NULL, saturday_open BOOLEAN NOT NULL DEFAULT TRUE, sunday_open BOOLEAN NOT NULL DEFAULT TRUE, rate_card JSON NOT NULL, limits JSON NOT NULL, jodi_chart_url VARCHAR(500), panna_chart_url VARCHAR(500), INDEX idx_markets_active_time (active, open_time)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS market_days (id CHAR(24) PRIMARY KEY, market_id CHAR(24) NOT NULL, date CHAR(10) NOT NULL, open_panna CHAR(3), close_panna CHAR(3), cancelled BOOLEAN NOT NULL DEFAULT FALSE, revision INT NOT NULL DEFAULT 0, open_declared_at DATETIME(3), close_declared_at DATETIME(3), open_revision INT, close_revision INT, UNIQUE KEY uq_market_day (market_id, date), FOREIGN KEY (market_id) REFERENCES markets(id)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS bets (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, market_id CHAR(24) NOT NULL, date CHAR(10) NOT NULL, request JSON NOT NULL, slips JSON NOT NULL, total_stake_paise BIGINT NOT NULL, created_at DATETIME(3) NOT NULL, INDEX idx_bets_market_day (market_id, date, created_at), INDEX idx_bets_user_created (user_id, created_at), FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (market_id) REFERENCES markets(id)) ENGINE=InnoDB`,
-  `CREATE TABLE IF NOT EXISTS wallet_entries (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, amount_paise BIGINT NOT NULL, balance_after_paise BIGINT NOT NULL, kind VARCHAR(20) NOT NULL, reference_id VARCHAR(128) NOT NULL, created_at DATETIME(3) NOT NULL, UNIQUE KEY uq_wallet_reference (kind, reference_id, user_id), INDEX idx_wallet_user_created (user_id, created_at), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS wallet_entries (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, amount_paise BIGINT NOT NULL, balance_after_paise BIGINT NOT NULL, kind VARCHAR(20) NOT NULL, reference_id VARCHAR(128) NOT NULL, particulars VARCHAR(500), created_at DATETIME(3) NOT NULL, UNIQUE KEY uq_wallet_reference (kind, reference_id, user_id), INDEX idx_wallet_user_created (user_id, created_at), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS payment_orders (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, provider_order_id VARCHAR(64) NOT NULL, amount_paise BIGINT NOT NULL, status ENUM('processing','paid','failed') NOT NULL, payment_url VARCHAR(1000), created_at DATETIME(3) NOT NULL, updated_at DATETIME(3) NOT NULL, UNIQUE KEY uq_payment_provider_order (provider_order_id), INDEX idx_payment_user_created (user_id, created_at), INDEX idx_payment_status_updated (status, updated_at), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS withdrawal_requests (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, amount_paise BIGINT NOT NULL, method ENUM('bank','upi') NOT NULL, payment_details JSON NOT NULL, status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending', admin_note VARCHAR(255), reviewed_by CHAR(24), reviewed_at DATETIME(3), created_at DATETIME(3) NOT NULL, INDEX idx_withdrawal_status_created (status, created_at), INDEX idx_withdrawal_user_created (user_id, created_at), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS bet_batches (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, request_id VARCHAR(128) NOT NULL, signature TEXT NOT NULL, bet_ids JSON NOT NULL, created_at DATETIME(3) NOT NULL, UNIQUE KEY uq_batch_request (user_id, request_id), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS registration_challenges (id CHAR(24) PRIMARY KEY, phone VARCHAR(10) NOT NULL UNIQUE, name VARCHAR(80) NOT NULL, dob CHAR(10) NOT NULL, password_hash VARCHAR(255) NOT NULL, code_hash CHAR(64) NOT NULL, expires_at DATETIME(3) NOT NULL, last_sent_at DATETIME(3) NOT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, INDEX idx_registration_expiry (expires_at)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS password_reset_challenges (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL UNIQUE, code_hash CHAR(64), token_hash CHAR(64), expires_at DATETIME(3) NOT NULL, last_sent_at DATETIME(3) NOT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0, INDEX idx_reset_expiry (expires_at), FOREIGN KEY (user_id) REFERENCES users(id)) ENGINE=InnoDB`,
-  `CREATE TABLE IF NOT EXISTS app_settings (id CHAR(24) PRIMARY KEY, min_deposit_paise BIGINT NOT NULL, min_withdrawal_paise BIGINT NOT NULL, max_withdrawal_paise BIGINT NOT NULL, withdrawal_start CHAR(5) NOT NULL, withdrawal_end CHAR(5) NOT NULL, first_deposit_bonus_percent TINYINT UNSIGNED NOT NULL DEFAULT 0, referral_bonus_paise BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS app_settings (id CHAR(24) PRIMARY KEY, min_deposit_paise BIGINT NOT NULL, min_withdrawal_paise BIGINT NOT NULL, max_withdrawal_paise BIGINT NOT NULL, withdrawal_start CHAR(5) NOT NULL, withdrawal_end CHAR(5) NOT NULL, first_deposit_bonus_percent TINYINT UNSIGNED NOT NULL DEFAULT 0, referral_bonus_paise BIGINT NOT NULL DEFAULT 0, whatsapp_number VARCHAR(20) NOT NULL DEFAULT '919999999999', telegram_link VARCHAR(500) NOT NULL DEFAULT 'https://t.me/RoyalClubMatka', withdraw_terms TEXT, notice_ticker_text VARCHAR(500), notice_board_html TEXT, withdraw_enabled BOOLEAN NOT NULL DEFAULT TRUE, upi_withdraw_enabled BOOLEAN NOT NULL DEFAULT TRUE, whatsapp_enabled BOOLEAN NOT NULL DEFAULT TRUE, telegram_enabled BOOLEAN NOT NULL DEFAULT TRUE, maintenance_mode BOOLEAN NOT NULL DEFAULT FALSE) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS banners (id CHAR(24) PRIMARY KEY, title VARCHAR(120) NOT NULL, image_data LONGTEXT NOT NULL, link_url VARCHAR(500), active BOOLEAN NOT NULL DEFAULT TRUE, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME(3) NOT NULL, INDEX idx_banners_active_sort (active, sort_order)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS notifications (id CHAR(24) PRIMARY KEY, title VARCHAR(160) NOT NULL, description TEXT NOT NULL, topic VARCHAR(80) NOT NULL DEFAULT 'all', active BOOLEAN NOT NULL DEFAULT TRUE, created_at DATETIME(3) NOT NULL, INDEX idx_notifications_active_created (active, created_at), INDEX idx_notifications_topic (topic)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS user_fcm_tokens (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, token VARCHAR(512) NOT NULL UNIQUE, platform VARCHAR(20) NOT NULL DEFAULT 'android', updated_at DATETIME(3) NOT NULL, INDEX idx_user_fcm_tokens_user (user_id), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS app_releases (id CHAR(24) PRIMARY KEY, version_code INT NOT NULL, version_name VARCHAR(40) NOT NULL, release_notes TEXT NOT NULL, file_name VARCHAR(255) NOT NULL, storage_name VARCHAR(255) NOT NULL, file_size_bytes BIGINT NOT NULL, sha256 CHAR(64) NOT NULL, force_update BOOLEAN NOT NULL DEFAULT FALSE, active BOOLEAN NOT NULL DEFAULT TRUE, created_at DATETIME(3) NOT NULL, INDEX idx_app_releases_active_version (active, version_code, created_at)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS user_status_logs (id CHAR(24) PRIMARY KEY, user_id CHAR(24) NOT NULL, action ENUM('block','unblock') NOT NULL, reason VARCHAR(500) NOT NULL, actor_id CHAR(24) NOT NULL, actor_name VARCHAR(255) NOT NULL, created_at DATETIME(3) NOT NULL, INDEX idx_user_status_user_created (user_id, created_at), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE, FOREIGN KEY (actor_id) REFERENCES users(id)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS admin_sidebar_views (id CHAR(24) PRIMARY KEY, admin_id CHAR(24) NOT NULL, tab VARCHAR(40) NOT NULL, last_seen_at DATETIME(3) NOT NULL, UNIQUE KEY uq_admin_sidebar_tab (admin_id, tab), FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB`,
 ];
 
 export async function connectDatabase(): Promise<
@@ -705,6 +812,53 @@ export async function connectDatabase(): Promise<
     );
     if (permissionsColumn.length === 0)
       await pool.query("ALTER TABLE users ADD COLUMN admin_permissions JSON");
+    const [whatsappColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings' AND COLUMN_NAME = 'whatsapp_number' LIMIT 1"
+    );
+    if (whatsappColumn.length === 0)
+      await pool.query(
+        "ALTER TABLE app_settings ADD COLUMN whatsapp_number VARCHAR(20) NOT NULL DEFAULT '919999999999'"
+      );
+    const [telegramColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings' AND COLUMN_NAME = 'telegram_link' LIMIT 1"
+    );
+    if (telegramColumn.length === 0)
+      await pool.query(
+        "ALTER TABLE app_settings ADD COLUMN telegram_link VARCHAR(500) NOT NULL DEFAULT 'https://t.me/RoyalClubMatka'"
+      );
+    const [withdrawTermsColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings' AND COLUMN_NAME = 'withdraw_terms' LIMIT 1"
+    );
+    if (withdrawTermsColumn.length === 0)
+      await pool.query("ALTER TABLE app_settings ADD COLUMN withdraw_terms TEXT");
+    const [noticeTickerColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings' AND COLUMN_NAME = 'notice_ticker_text' LIMIT 1"
+    );
+    if (noticeTickerColumn.length === 0)
+      await pool.query(
+        "ALTER TABLE app_settings ADD COLUMN notice_ticker_text VARCHAR(500)"
+      );
+    const [noticeBoardColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings' AND COLUMN_NAME = 'notice_board_html' LIMIT 1"
+    );
+    if (noticeBoardColumn.length === 0)
+      await pool.query("ALTER TABLE app_settings ADD COLUMN notice_board_html TEXT");
+    const appSettingFlags: readonly [string, string][] = [
+      ["withdraw_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"],
+      ["upi_withdraw_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"],
+      ["whatsapp_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"],
+      ["telegram_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"],
+      ["maintenance_mode", "BOOLEAN NOT NULL DEFAULT FALSE"],
+    ];
+    for (const [colName, colDef] of appSettingFlags) {
+      const [existingCol] = await pool.execute<RowDataPacket[]>(
+        "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_settings' AND COLUMN_NAME = ? LIMIT 1",
+        [colName]
+      );
+      if (existingCol.length === 0) {
+        await pool.query(`ALTER TABLE app_settings ADD COLUMN ${colName} ${colDef}`);
+      }
+    }
     const data = collections();
     const defaultSettings = await data.settings.findOne({});
     if (!defaultSettings)
@@ -717,6 +871,13 @@ export async function connectDatabase(): Promise<
         withdrawalEnd: "23:59",
         firstDepositBonusPercent: 0,
         referralBonusPaise: 0,
+        whatsappNumber: "919999999999",
+        telegramLink: "https://t.me/RoyalClubMatka",
+        withdrawEnabled: true,
+        upiWithdrawEnabled: true,
+        whatsappEnabled: true,
+        telegramEnabled: true,
+        maintenanceMode: false,
       });
     const [dobColumn] = await pool.execute<RowDataPacket[]>(
       "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'dob' LIMIT 1"
@@ -749,6 +910,35 @@ export async function connectDatabase(): Promise<
     );
     if (bankDetailsColumn.length === 0)
       await pool.query("ALTER TABLE users ADD COLUMN bank_details JSON");
+    const [openBidLastColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'markets' AND COLUMN_NAME = 'open_bid_last_time' LIMIT 1"
+    );
+    if (openBidLastColumn.length === 0)
+      await pool.query("ALTER TABLE markets ADD COLUMN open_bid_last_time CHAR(5)");
+    const [closeBidLastColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'markets' AND COLUMN_NAME = 'close_bid_last_time' LIMIT 1"
+    );
+    if (closeBidLastColumn.length === 0)
+      await pool.query("ALTER TABLE markets ADD COLUMN close_bid_last_time CHAR(5)");
+    const [saturdayOpenColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'markets' AND COLUMN_NAME = 'saturday_open' LIMIT 1"
+    );
+    if (saturdayOpenColumn.length === 0)
+      await pool.query(
+        "ALTER TABLE markets ADD COLUMN saturday_open BOOLEAN NOT NULL DEFAULT TRUE"
+      );
+    const [sundayOpenColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'markets' AND COLUMN_NAME = 'sunday_open' LIMIT 1"
+    );
+    if (sundayOpenColumn.length === 0)
+      await pool.query(
+        "ALTER TABLE markets ADD COLUMN sunday_open BOOLEAN NOT NULL DEFAULT TRUE"
+      );
+    const [particularsColumn] = await pool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wallet_entries' AND COLUMN_NAME = 'particulars' LIMIT 1"
+    );
+    if (particularsColumn.length === 0)
+      await pool.query("ALTER TABLE wallet_entries ADD COLUMN particulars VARCHAR(500)");
     return collections();
   } catch (error) {
     await pool.end();

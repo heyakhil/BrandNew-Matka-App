@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { Button, HelperText, Surface, Text, TextInput } from 'react-native-paper';
+import { Button, Surface, Text, TextInput } from 'react-native-paper';
 import { FormInput } from '../../components/molecules/FormInput';
+import { notifyError, notifyWarning } from '../../services/flashMessage';
 import { APP_COLORS } from '../../theme/paperTheme';
 
 interface ChangePasswordScreenProps {
@@ -17,15 +18,18 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [hidePassword, setHidePassword] = useState(true);
-  const [errorText, setErrorText] = useState<string | null>(null);
 
   const handleSubmit = async (): Promise<void> => {
+    if (!currentPassword.trim()) {
+      notifyWarning('Enter your current password.');
+      return;
+    }
     if (password.length < 8) {
-      setErrorText('Password must be at least 8 characters.');
+      notifyWarning('Password must be at least 8 characters.');
       return;
     }
     if (password !== confirmPassword) {
-      setErrorText('Passwords do not match.');
+      notifyWarning('Passwords do not match.');
       return;
     }
     try {
@@ -33,10 +37,9 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
       setCurrentPassword('');
       setPassword('');
       setConfirmPassword('');
-      setErrorText(null);
       onSuccess();
     } catch (error) {
-      setErrorText(error instanceof Error ? error.message : 'Unable to change password.');
+      notifyError(error instanceof Error ? error.message : 'Unable to change password.');
     }
   };
 
@@ -65,10 +68,7 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
       <FormInput
         label="New Password"
         value={password}
-        onChangeText={val => {
-          setPassword(val);
-          setErrorText(null);
-        }}
+        onChangeText={setPassword}
         secureTextEntry={hidePassword}
         right={
           <TextInput.Icon
@@ -82,23 +82,16 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
       <FormInput
         label="Confirm Password"
         value={confirmPassword}
-        onChangeText={val => {
-          setConfirmPassword(val);
-          setErrorText(null);
-        }}
+        onChangeText={setConfirmPassword}
         secureTextEntry={hidePassword}
         containerStyle={styles.input}
       />
 
-      {errorText && (
-        <HelperText type="error" visible={Boolean(errorText)}>
-          {errorText}
-        </HelperText>
-      )}
-
       <Button
         mode="contained"
-        onPress={() => { void handleSubmit(); }}
+        onPress={() => {
+          handleSubmit().catch(() => {});
+        }}
         buttonColor={APP_COLORS.accent}
         textColor={APP_COLORS.onAccent}
         style={styles.submitBtn}

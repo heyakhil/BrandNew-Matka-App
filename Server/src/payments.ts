@@ -7,6 +7,7 @@ import {
   type User,
 } from "./db.ts";
 import { ApiError } from "./game.ts";
+import { formatDepositParticulars } from "./passbook.ts";
 
 type Data = ReturnType<typeof collections>;
 
@@ -222,6 +223,7 @@ async function updateOrderStatus(
         );
         if (userUpdate.modifiedCount !== 1)
           throw new ApiError(409, "Wallet changed; retry the payment check.");
+        const entryCreatedAt = new Date();
         await data.entries.insertOne(
           {
             _id: new ObjectId(),
@@ -230,7 +232,12 @@ async function updateOrderStatus(
             balanceAfterPaise: nextBalance,
             kind: "adjustment",
             referenceId: `pay0:${providerOrderId}`,
-            createdAt: new Date(),
+            particulars: formatDepositParticulars(
+              entryCreatedAt,
+              "Online Pay0",
+              providerOrderId
+            ),
+            createdAt: entryCreatedAt,
           },
           { session }
         );

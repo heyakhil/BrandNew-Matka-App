@@ -22,11 +22,6 @@ export const styles = StyleSheet.create({
   fields: {
     gap: 12,
   },
-  error: {
-    color: APP_COLORS.danger,
-    fontSize: 13,
-    marginLeft: 16,
-  },
   methods: {
     flexDirection: 'row',
     justifyContent: 'space-around',

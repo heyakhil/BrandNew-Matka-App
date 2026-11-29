@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { GradientButton } from '../../components/atoms/GradientButton';
 import { RadioOption } from '../../components/atoms/RadioOption';
@@ -10,6 +10,7 @@ import {
   MAX_WITHDRAW_RUPEES,
   MIN_WITHDRAW_RUPEES,
 } from '../../constants/funds';
+import { notifyError, notifyWarning } from '../../services/flashMessage';
 import type { BankDetails, UserProfile } from '../../types/matka';
 import { styles } from './styles';
 
@@ -19,24 +20,41 @@ interface WithdrawFormProps {
   profile: UserProfile;
   balanceRupees: number;
   bankDetails: BankDetails;
+  withdrawTerms?: readonly string[];
   onSubmit: (amount: number, method: WithdrawMethod) => Promise<void> | void;
   onDecline: () => void;
   onSupportPress: () => void;
+  supportPhoneDisplay?: string;
+  upiWithdrawEnabled?: boolean;
+  whatsappEnabled?: boolean;
 }
 
 export const WithdrawForm: React.FC<WithdrawFormProps> = ({
   profile,
   balanceRupees,
   bankDetails,
+  withdrawTerms,
   onSubmit,
   onDecline,
   onSupportPress,
+  supportPhoneDisplay,
+  upiWithdrawEnabled = true,
+  whatsappEnabled = true,
 }) => {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [amountText, setAmountText] = useState('');
   const [method, setMethod] = useState<WithdrawMethod | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!upiWithdrawEnabled && method === 'upi') {
+      setMethod(null);
+    }
+  }, [upiWithdrawEnabled, method]);
+
+  const methodOptions: WithdrawMethod[] = upiWithdrawEnabled
+    ? ['bank', 'upi']
+    : ['bank'];
 
   const validate = (amount: number): string | null => {
     if (!Number.isInteger(amount) || amount < MIN_WITHDRAW_RUPEES) {
@@ -49,7 +67,10 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
       return 'Insufficient wallet balance.';
     }
     if (!method) {
-      return 'Select Bank or UPI.';
+      return upiWithdrawEnabled ? 'Select Bank or UPI.' : 'Select Bank.';
+    }
+    if (method === 'upi' && !upiWithdrawEnabled) {
+      return 'UPI withdrawal is currently disabled.';
     }
     const hasDetails =
       method === 'bank'
@@ -62,7 +83,9 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
     if (submitting) return;
     const validationError = validate(Number(amountText));
     if (validationError || !method) {
-      setError(validationError ?? 'Select Bank or UPI.');
+      notifyWarning(
+        validationError ?? (upiWithdrawEnabled ? 'Select Bank or UPI.' : 'Select Bank.'),
+      );
       return;
     }
     setSubmitting(true);
@@ -71,7 +94,7 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
       setAmountText('');
       setMethod(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit withdrawal request.');
+      notifyError(err instanceof Error ? err.message : 'Unable to submit withdrawal request.');
     } finally {
       setSubmitting(false);
     }
@@ -88,27 +111,26 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
           phone={profile.phone}
           balanceRupees={balanceRupees}
         />
-        <SupportCard onPress={onSupportPress} />
+        {whatsappEnabled ? (
+          <SupportCard onPress={onSupportPress} phoneDisplay={supportPhoneDisplay} />
+        ) : null}
         <Text style={styles.sectionTitle}>Withdraw Fund</Text>
         <PillInput
           value={amountText}
           onChangeText={value => {
             setAmountText(value.replace(/\D/g, ''));
-            setError(null);
           }}
           icon="cash-minus"
           maxLength={7}
-          error={error}
         />
         <View style={styles.methods}>
-          {(['bank', 'upi'] as const).map(option => (
+          {methodOptions.map(option => (
             <RadioOption
               key={option}
               label={option === 'bank' ? 'Bank' : 'UPI'}
               selected={method === option}
               onPress={() => {
                 setMethod(option);
-                setError(null);
               }}
             />
           ))}
@@ -125,6 +147,7 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
 
       <TermsDialog
         visible={!termsAccepted}
+        terms={withdrawTerms}
         onAccept={() => setTermsAccepted(true)}
         onDismiss={onDecline}
       />

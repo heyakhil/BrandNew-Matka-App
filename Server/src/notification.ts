@@ -216,6 +216,22 @@ export async function registerFcmToken(
   }
 }
 
+export function formatResultDeclarationNotification(
+  marketName: string,
+  resultLine: string,
+  fallbackPanna?: string,
+  fallbackDigit?: number
+): { title: string; body: string } {
+  const title = marketName.trim() || "Market";
+  const cleanedLine = resultLine.trim();
+  const body =
+    cleanedLine ||
+    (fallbackPanna !== undefined && fallbackDigit !== undefined
+      ? `${fallbackPanna}-${fallbackDigit}`
+      : "");
+  return { title, body };
+}
+
 export async function removeFcmToken(
   data: ReturnType<typeof collections>,
   token: string

@@ -32,6 +32,7 @@ export async function checkPassword(
 export async function issueToken(user: User): Promise<string> {
   try {
     return await new SignJWT({
+      kind: "access",
       role: user.role,
       version: user.passwordVersion ?? 0,
     })
@@ -42,6 +43,52 @@ export async function issueToken(user: User): Promise<string> {
       .sign(secret);
   } catch (error) {
     throw error;
+  }
+}
+
+export async function issueRefreshToken(user: User): Promise<string> {
+  try {
+    return await new SignJWT({
+      kind: "refresh",
+      role: user.role,
+      version: user.passwordVersion ?? 0,
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setSubject(user._id.toHexString())
+      .setIssuedAt()
+      .setExpirationTime("90d")
+      .sign(secret);
+  } catch (error) {
+    throw error;
+  }
+}
+
+export async function verifyRefreshToken(
+  token: string,
+  getUser: (id: ObjectId) => Promise<User | null>,
+  role?: User["role"]
+): Promise<{ user: User | null; status: 401 | 403 | 200; error?: string }> {
+  try {
+    const { payload } = await jwtVerify(token, secret);
+    if (
+      payload.kind !== "refresh" ||
+      !payload.sub ||
+      !ObjectId.isValid(payload.sub)
+    ) {
+      return { user: null, status: 401, error: "Invalid refresh token." };
+    }
+    const user = await getUser(new ObjectId(payload.sub));
+    if (
+      !user ||
+      user.disabled ||
+      payload.version !== (user.passwordVersion ?? 0) ||
+      (role && user.role !== role)
+    ) {
+      return { user: null, status: 403, error: "Access denied." };
+    }
+    return { user, status: 200 };
+  } catch {
+    return { user: null, status: 401, error: "Invalid or expired refresh token." };
   }
 }
 
@@ -72,7 +119,11 @@ export function authMiddleware(
         return;
       }
       const { payload } = await jwtVerify(token, secret);
-      if (!payload.sub || !ObjectId.isValid(payload.sub)) {
+      if (
+        payload.kind === "refresh" ||
+        !payload.sub ||
+        !ObjectId.isValid(payload.sub)
+      ) {
         response.status(401).json({ error: "Invalid session." });
         return;
       }

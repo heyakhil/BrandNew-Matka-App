@@ -13,6 +13,9 @@ export const MIN_DEPOSIT_RUPEES = 100;
 export const MIN_WITHDRAW_RUPEES = 500;
 export const MAX_WITHDRAW_RUPEES = 50000;
 
+export const DEFAULT_NOTICE_TICKER =
+  'LIMIT : Minimum Bid ₹10 • Maximum Bid ₹10000 • RoyalClubMatka never asks for your OTP';
+
 export const WITHDRAW_TERMS: string[] = [
   'Minimum Withdraw is 500/- Rs.',
   'Maximum Withdraw Is 50,000/- Rs.',
@@ -21,3 +24,12 @@ export const WITHDRAW_TERMS: string[] = [
   'Process Time is 12-24 Hours',
   'Withdraw Is Available On All Days Except National Holidays',
 ];
+
+export function parseWithdrawTerms(raw?: string): string[] {
+  if (!raw?.trim()) return WITHDRAW_TERMS;
+  const lines = raw
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean);
+  return lines.length > 0 ? lines : WITHDRAW_TERMS;
+}

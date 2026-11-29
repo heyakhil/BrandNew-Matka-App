@@ -53,6 +53,18 @@ export const GameTimingScreen: React.FC<GameTimingScreenProps> = ({
 
               <View style={styles.row}>
                 <Text variant="labelLarge" style={styles.label}>
+                  OPEN BID LAST
+                </Text>
+                <Text variant="labelLarge" style={styles.colon}>
+                  :
+                </Text>
+                <Text variant="bodyMedium" style={styles.timeValue}>
+                  {formatDisplayTime(item.openBidLastTime ?? item.openTime)}
+                </Text>
+              </View>
+
+              <View style={styles.row}>
+                <Text variant="labelLarge" style={styles.label}>
                   CLOSE TIME
                 </Text>
                 <Text variant="labelLarge" style={styles.colon}>
@@ -60,6 +72,18 @@ export const GameTimingScreen: React.FC<GameTimingScreenProps> = ({
                 </Text>
                 <Text variant="bodyMedium" style={styles.timeValue}>
                   {formatDisplayTime(item.closeTime)}
+                </Text>
+              </View>
+
+              <View style={styles.row}>
+                <Text variant="labelLarge" style={styles.label}>
+                  CLOSE BID LAST
+                </Text>
+                <Text variant="labelLarge" style={styles.colon}>
+                  :
+                </Text>
+                <Text variant="bodyMedium" style={styles.timeValue}>
+                  {formatDisplayTime(item.closeBidLastTime ?? item.closeTime)}
                 </Text>
               </View>
             </Card.Content>

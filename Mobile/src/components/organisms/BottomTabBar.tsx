@@ -9,6 +9,7 @@ interface BottomTabBarProps {
   activeTab: TabKey;
   onTabPress: (key: TabKey) => void;
   bottomInset?: number;
+  whatsappEnabled?: boolean;
 }
 
 interface TabItem {
@@ -29,16 +30,22 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
   activeTab,
   onTabPress,
   bottomInset = 0,
-}) => (
-  <View
-    style={[
-      styles.bar,
-      bottomInset > 0 && {
-        paddingBottom: bottomInset,
-        height: 64 + bottomInset,
-      },
-    ]}>
-    {TABS.map(tab => {
+  whatsappEnabled = true,
+}) => {
+  const visibleTabs = whatsappEnabled
+    ? TABS
+    : TABS.filter(tab => tab.key !== 'chat');
+
+  return (
+    <View
+      style={[
+        styles.bar,
+        bottomInset > 0 && {
+          paddingBottom: bottomInset,
+          height: 64 + bottomInset,
+        },
+      ]}>
+      {visibleTabs.map(tab => {
       const focused = tab.key === activeTab;
 
       return (
@@ -70,8 +77,9 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
         </Pressable>
       );
     })}
-  </View>
-);
+    </View>
+  );
+};
 
 const styles = StyleSheet.create({
   bar: {

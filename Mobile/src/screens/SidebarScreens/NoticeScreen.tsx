@@ -1,61 +1,61 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Card, Icon, Text } from 'react-native-paper';
+import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
+import { RichHtmlText } from '../../components/molecules/RichHtmlText';
+import { fetchAppSettings } from '../../services/api';
+import { notifyError } from '../../services/flashMessage';
 import { APP_COLORS } from '../../theme/paperTheme';
-import { fetchNotifications, type AppNotification } from '../../services/api';
 
-const DEFAULT_NOTICES = [
-  {
-    id: 'n1',
-    title: 'Security & OTP Warning',
-    body: 'RoyalClubMatka never asks for your OTP, PIN, or password over call or WhatsApp.',
-  },
-  {
-    id: 'n2',
-    title: 'Withdrawal Timings',
-    body: 'Minimum withdrawal is ₹500. Requests are processed daily between 10:00 AM and 10:00 PM.',
-  },
-  {
-    id: 'n3',
-    title: 'Market Cutoff Rules',
-    body: 'Open-side bets close 10 minutes before Open draw. Jodi, Red Bracket & Sangam also close at Open cutoff.',
-  },
-];
+const DEFAULT_NOTICE_BOARD_HTML = [
+  `<h3 style="text-align: center">Withdraw Information</h3>`,
+  `<p>Withdraw Information<br>👍 If Users Entered Wrong Bank Details We Are Not Responsible<br>👍 Before Requesting Withdraw Re-check Your Bank Details<br>👍 After Withdraw Request If There is No Valid Wallet Balance The Request Will Be Auto Declined.</p>`,
+  `<p>Unfair - Bets<br>If Admin Found Any Unfair-bets, Blocking Of Digits, Canning Or Match Fix Bets. Admin Has All Rights To Take Necessary Actions To Block The User.</p>`,
+  `<p>Cheating - Bets<br>If Admin Found Any Cheating, Hacking Phishing. Admin Has All Rights To Take Necessary Actions To Block The User.</p>`,
+  `<h2><strong>BID LIMIT 👇</strong></h2>`,
+  `<h3><strong>minimum all bid 5</strong></h3>`,
+  `<h3><strong>maximum ank bid 5000</strong></h3>`,
+  `<h3><strong>maximum Jodi panel bid 1500</strong></h3>`,
+].join('');
 
-export const NoticeScreen: React.FC = () => {
-  const [items, setItems] = useState<Array<{ id: string; title: string; body: string; date?: string }>>(DEFAULT_NOTICES);
+interface NoticeScreenProps {
+  noticeBoardHtml?: string;
+}
+
+export const NoticeScreen: React.FC<NoticeScreenProps> = ({
+  noticeBoardHtml,
+}) => {
+  const [contentHtml, setContentHtml] = useState<string>(
+    noticeBoardHtml?.trim() || DEFAULT_NOTICE_BOARD_HTML,
+  );
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadNotices = async (): Promise<void> => {
+  useEffect(() => {
+    if (noticeBoardHtml?.trim()) {
+      setContentHtml(noticeBoardHtml.trim());
+    }
+  }, [noticeBoardHtml]);
+
+  const loadNoticeBoard = async (notifyOnError = false): Promise<void> => {
     try {
-      const data = await fetchNotifications();
-      if (data && data.length > 0) {
-        setItems(
-          data.map((item) => ({
-            id: item._id,
-            title: item.title,
-            body: item.description,
-            date: new Date(item.createdAt).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-          })),
+      const settings = await fetchAppSettings();
+      if (settings.noticeBoardHtml?.trim()) {
+        setContentHtml(settings.noticeBoardHtml.trim());
+      }
+    } catch (error) {
+      if (notifyOnError) {
+        notifyError(
+          error instanceof Error ? error.message : 'Unable to refresh notice board.',
         );
       }
-    } catch {
-      // Retain fallback notices
     }
   };
 
   useEffect(() => {
-    void loadNotices();
+    void loadNoticeBoard();
   }, []);
 
   const onRefresh = async (): Promise<void> => {
     setRefreshing(true);
-    await loadNotices();
+    await loadNoticeBoard(true);
     setRefreshing(false);
   };
 
@@ -64,32 +64,15 @@ export const NoticeScreen: React.FC = () => {
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
-    >
-      {items.map((item) => (
-        <Card key={item.id} style={styles.card} mode="contained">
-          <Card.Content>
-            <View style={styles.titleRow}>
-              <Icon
-                source="bullhorn-outline"
-                size={20}
-                color={APP_COLORS.accent}
-              />
-              <Text variant="titleSmall" style={styles.title}>
-                {item.title}
-              </Text>
-            </View>
-            <Text variant="bodySmall" style={styles.body}>
-              {item.body}
-            </Text>
-            {item.date && (
-              <Text variant="labelSmall" style={styles.dateText}>
-                {item.date}
-              </Text>
-            )}
-          </Card.Content>
-        </Card>
-      ))}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            onRefresh().catch(() => {});
+          }}
+        />
+      }>
+      <RichHtmlText html={contentHtml} />
     </ScrollView>
   );
 };
@@ -100,36 +83,8 @@ const styles = StyleSheet.create({
     backgroundColor: APP_COLORS.primaryBackground,
   },
   content: {
-    padding: 16,
-    paddingBottom: 28,
-  },
-  card: {
-    backgroundColor: APP_COLORS.secondary,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: APP_COLORS.border,
-    borderLeftWidth: 4,
-    borderLeftColor: APP_COLORS.accent,
-    marginBottom: 12,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  title: {
-    color: APP_COLORS.textPrimary,
-    fontWeight: '800',
-  },
-  body: {
-    color: APP_COLORS.textSecondary,
-    lineHeight: 20,
-  },
-  dateText: {
-    color: APP_COLORS.accent,
-    marginTop: 8,
-    alignSelf: 'flex-end',
-    fontSize: 11,
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 32,
   },
 });

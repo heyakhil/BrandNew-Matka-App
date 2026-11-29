@@ -12,6 +12,7 @@ interface GradientButtonProps {
   height?: number;
   fontSize?: number;
   contentPadding?: number;
+  expandLeadingContent?: boolean;
   disabled?: boolean;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -24,6 +25,7 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
   height = 48,
   fontSize = 15,
   contentPadding = 10,
+  expandLeadingContent = false,
   disabled = false,
   loading = false,
   style,
@@ -44,14 +46,23 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
       colors={BRAND_GRADIENT}
       start={{ x: 0, y: 0.5 }}
       end={{ x: 1, y: 0.5 }}
-      style={[styles.gradient, { height, borderRadius: height / 2, paddingHorizontal: contentPadding }]}>
+      style={[
+        styles.gradient,
+        expandLeadingContent && styles.expandedContent,
+        { height, borderRadius: height / 2, paddingHorizontal: contentPadding },
+      ]}>
       {leading}
       {loading ? (
         <ActivityIndicator color={APP_COLORS.white} size="small" />
       ) : (
         <Text
           numberOfLines={1}
-          style={[styles.label, { fontSize }, leading ? styles.labelWithLeading : null]}>
+          style={[
+            styles.label,
+            { fontSize },
+            leading ? styles.labelWithLeading : null,
+            leading && expandLeadingContent ? styles.expandedLabel : null,
+          ]}>
           {label}
         </Text>
       )}
@@ -73,6 +84,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
+  expandedContent: {
+    justifyContent: 'space-between',
+  },
   label: {
     color: APP_COLORS.white,
     fontWeight: '600',
@@ -81,6 +95,10 @@ const styles = StyleSheet.create({
   labelWithLeading: {
     flexShrink: 1,
     marginLeft: 4,
+  },
+  expandedLabel: {
+    flexGrow: 1,
+    marginLeft: 8,
   },
   disabled: {
     opacity: 0.5,

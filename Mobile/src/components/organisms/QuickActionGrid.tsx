@@ -8,6 +8,7 @@ interface QuickActionGridProps {
   onAddFunds: () => void;
   onWithdraw: () => void;
   onInvite: () => void;
+  withdrawEnabled?: boolean;
 }
 
 interface QuickAction {
@@ -20,11 +21,14 @@ export const QuickActionGrid: React.FC<QuickActionGridProps> = ({
   onAddFunds,
   onWithdraw,
   onInvite,
+  withdrawEnabled = true,
 }) => {
   const actions: QuickAction[] = [
     { label: 'Add Funds', icon: 'bank', onPress: onAddFunds },
-    { label: 'Withdrawal', icon: 'cash-multiple', onPress: onWithdraw },
-    { label: 'Invite & Earn', icon: 'account-cash', onPress: onInvite },
+    ...(withdrawEnabled
+      ? [{ label: 'Withdrawal', icon: 'cash-multiple', onPress: onWithdraw }]
+      : []),
+    { label: 'Invite', icon: 'account-cash', onPress: onInvite },
   ];
 
   return (
@@ -37,6 +41,7 @@ export const QuickActionGrid: React.FC<QuickActionGridProps> = ({
           height={42}
           fontSize={13}
           contentPadding={6}
+          expandLeadingContent={action.label === 'Invite'}
           style={styles.action}
           leading={
             <IconCircle

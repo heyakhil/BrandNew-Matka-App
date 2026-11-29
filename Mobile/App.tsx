@@ -17,13 +17,21 @@ import {
 import { HomeHeader } from './src/components/molecules/HomeHeader';
 import { ScreenHeader } from './src/components/molecules/ScreenHeader';
 import { AppDrawerModal } from './src/components/organisms/AppDrawerModal';
+import { AppUpdateModal } from './src/components/organisms/AppUpdateModal';
 import { BottomTabBar } from './src/components/organisms/BottomTabBar';
+import { MaintenanceView } from './src/components/organisms/MaintenanceView';
 import { MarketChartModal } from './src/components/organisms/MarketChartModal';
 import {
-  TELEGRAM_URL,
-  WHATSAPP_APP_URL,
-  WHATSAPP_WEB_URL,
+  APP_SHARE_MESSAGE,
+  APP_SHARE_URL,
+  resolveSupportLinks,
+  type SupportLinks,
 } from './src/constants/support';
+import {
+  DEFAULT_NOTICE_TICKER,
+  WITHDRAW_TERMS,
+  parseWithdrawTerms,
+} from './src/constants/funds';
 import { INITIAL_MARKETS, INITIAL_TRANSACTIONS } from './src/data/mockData';
 import { BidHistoryScreen } from './src/screens/BidHistoryScreen';
 import { FundsScreen } from './src/screens/FundsScreen';
@@ -58,29 +66,46 @@ import type {
   UserProfile,
   WalletTransaction,
 } from './src/types/matka';
-import { formatRupees, sortMarketsByOpenTime } from './src/utils/matkaHelpers';
+import {
+  formatRupees,
+  resolveLiveMarketStatus,
+  sortMarketsByOpenTime,
+} from './src/utils/matkaHelpers';
 import {
   createPay0Payment,
+  fetchAppSettings,
   getPay0PaymentStatus,
   loadAccount,
+  refreshAccessToken,
   saveBankDetailsApi,
   saveProfile,
+  setSessionAuthHandlers,
   submitBets,
   submitWithdrawalRequest,
 } from './src/services/api';
 import { changePassword } from './src/services/api';
 import { toBetRequest } from './src/services/bets';
-import { getAuthToken, removeAuthToken, setAuthToken } from './src/services/storage';
+import {
+  getAuthToken,
+  getRefreshToken,
+  removeAuthToken,
+  setAuthToken,
+} from './src/services/storage';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { notifyError, notifySuccess, notifyWarning } from './src/services/flashMessage';
 import {
   initPushNotifications,
   unregisterPushNotifications,
 } from './src/services/pushNotification';
+import {
+  checkForAppUpdate,
+  type AppReleaseInfo,
+  type InstalledAppVersion,
+} from './src/services/appUpdater';
 
 const SIDEBAR_TITLES: Record<SidebarScreenKey, string> = {
   profile: 'Profile',
-  notice: 'Notice',
+  notice: 'Notice Board/ Rules & Regulations',
   gameRates: 'Game Rate',
   gameTiming: 'Game Timing',
   gameChart: 'Game Chart',
@@ -105,7 +130,35 @@ const FUNDS_TITLES: Record<FundsSubView, string> = {
 
 interface MobileSession { token: string }
 
-export function AppShell({ session = null, onLogout, onTokenChange }: { session?: MobileSession | null; onLogout?: () => void; onTokenChange?: (token: string) => void }): React.JSX.Element {
+interface AppFeatureFlags {
+  withdrawEnabled: boolean;
+  upiWithdrawEnabled: boolean;
+  whatsappEnabled: boolean;
+  telegramEnabled: boolean;
+  maintenanceMode: boolean;
+}
+
+const DEFAULT_FEATURES: AppFeatureFlags = {
+  withdrawEnabled: true,
+  upiWithdrawEnabled: true,
+  whatsappEnabled: true,
+  telegramEnabled: true,
+  maintenanceMode: false,
+};
+
+export function AppShell({
+  session = null,
+  onLogout,
+  onTokenChange,
+  features: externalFeatures,
+  onFeaturesChange,
+}: {
+  session?: MobileSession | null;
+  onLogout?: () => void;
+  onTokenChange?: (token: string) => void;
+  features?: AppFeatureFlags;
+  onFeaturesChange?: (next: AppFeatureFlags) => void;
+}): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const live = session !== null;
 
@@ -126,7 +179,6 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
     email: '',
   });
   const [balanceRupees, setBalanceRupees] = useState(live ? 0 : 1000);
-  const [referralCode, setReferralCode] = useState('');
   const [markets, setMarkets] = useState<MarketItem[]>(
     live ? [] : sortMarketsByOpenTime(INITIAL_MARKETS),
   );
@@ -139,6 +191,7 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
     accountNumber: '',
     ifscCode: '',
     upiId: '',
+    upiName: '',
   });
 
   const [selectedMarket, setSelectedMarket] = useState<MarketItem | null>(null);
@@ -149,6 +202,57 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
   const [pendingPaymentOrderId, setPendingPaymentOrderId] = useState<string | null>(
     null,
   );
+  const [clockTick, setClockTick] = useState(() => Date.now());
+  const [supportLinks, setSupportLinks] = useState<SupportLinks>(() =>
+    resolveSupportLinks(),
+  );
+  const [noticeTickerText, setNoticeTickerText] = useState<string>(
+    DEFAULT_NOTICE_TICKER,
+  );
+  const [noticeBoardHtml, setNoticeBoardHtml] = useState<string>('');
+  const [withdrawTerms, setWithdrawTerms] = useState<string[]>(WITHDRAW_TERMS);
+  const [localFeatures, setLocalFeatures] = useState<AppFeatureFlags>(DEFAULT_FEATURES);
+  const features = externalFeatures ?? localFeatures;
+
+  const applyFeatureFlags = useCallback(
+    (next: AppFeatureFlags): void => {
+      setLocalFeatures(next);
+      onFeaturesChange?.(next);
+    },
+    [onFeaturesChange],
+  );
+
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => setClockTick(Date.now()), 30_000);
+    const handle: unknown = timer;
+    if (
+      handle &&
+      typeof handle === 'object' &&
+      'unref' in handle &&
+      typeof (handle as { unref?: unknown }).unref === 'function'
+    ) {
+      (handle as { unref: () => void }).unref();
+    }
+    return () => clearInterval(timer);
+  }, [live]);
+
+  const effectiveMarkets = useMemo(() => {
+    if (!live) return markets;
+    const now = new Date(clockTick);
+    return markets.map(market => {
+      const nextStatus = resolveLiveMarketStatus(market, now);
+      return nextStatus === market.status ? market : { ...market, status: nextStatus };
+    });
+  }, [live, markets, clockTick]);
+
+  const activeSelectedMarket = useMemo(
+    () =>
+      selectedMarket
+        ? effectiveMarkets.find(m => m.id === selectedMarket.id) ?? selectedMarket
+        : null,
+    [effectiveMarkets, selectedMarket],
+  );
 
   const refreshAccount = useCallback(async (): Promise<void> => {
     if (!session) return;
@@ -158,9 +262,26 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
       setBids(account.bids);
       setTransactions(account.transactions);
       setBalanceRupees(account.balanceRupees);
-      setReferralCode(account.referralCode);
       setProfile(account.profile);
       setBankDetails(account.bankDetails);
+      setSupportLinks(
+        resolveSupportLinks(
+          account.support.whatsappNumber,
+          account.support.telegramLink,
+        ),
+      );
+      if (account.appCopy?.noticeTickerText?.trim()) {
+        setNoticeTickerText(account.appCopy.noticeTickerText.trim());
+      }
+      if (account.appCopy?.noticeBoardHtml?.trim()) {
+        setNoticeBoardHtml(account.appCopy.noticeBoardHtml.trim());
+      }
+      if (account.appCopy?.withdrawTerms?.trim()) {
+        setWithdrawTerms(parseWithdrawTerms(account.appCopy.withdrawTerms));
+      }
+      if (account.features) {
+        applyFeatureFlags(account.features);
+      }
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to refresh account.');
       if (
@@ -168,7 +289,9 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
         (error.message.toLowerCase().includes('unauthorized') ||
           error.message.toLowerCase().includes('invalid token') ||
           error.message.toLowerCase().includes('jwt') ||
-          error.message.toLowerCase().includes('token expired'))
+          error.message.toLowerCase().includes('token expired') ||
+          error.message.toLowerCase().includes('session expired') ||
+          error.message.toLowerCase().includes('invalid or expired session'))
       ) {
         onLogout?.();
       }
@@ -176,6 +299,42 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
   }, [session, onLogout]);
 
   useEffect(() => { void refreshAccount(); }, [refreshAccount]);
+
+  useEffect(() => {
+    let active = true;
+    const syncSupportLinks = async (): Promise<void> => {
+      try {
+        const settings = await fetchAppSettings();
+        if (active) {
+          setSupportLinks(
+            resolveSupportLinks(settings.whatsappNumber, settings.telegramLink),
+          );
+          if (settings.noticeTickerText?.trim()) {
+            setNoticeTickerText(settings.noticeTickerText.trim());
+          }
+          if (settings.noticeBoardHtml?.trim()) {
+            setNoticeBoardHtml(settings.noticeBoardHtml.trim());
+          }
+          if (settings.withdrawTerms?.trim()) {
+            setWithdrawTerms(parseWithdrawTerms(settings.withdrawTerms));
+          }
+          applyFeatureFlags({
+            withdrawEnabled: settings.withdrawEnabled !== false,
+            upiWithdrawEnabled: settings.upiWithdrawEnabled !== false,
+            whatsappEnabled: settings.whatsappEnabled !== false,
+            telegramEnabled: settings.telegramEnabled !== false,
+            maintenanceMode: Boolean(settings.maintenanceMode),
+          });
+        }
+      } catch {
+        // Keep default support links when offline or unreachable.
+      }
+    };
+    void syncSupportLinks();
+    return () => {
+      active = false;
+    };
+  }, [applyFeatureFlags]);
 
   const reconcilePayment = useCallback(
     async (orderId: string, showError: boolean = false): Promise<void> => {
@@ -241,14 +400,17 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
     };
     void loadInitialUrl();
     const appStateSubscription = AppState.addEventListener('change', state => {
-      if (state === 'active' && pendingPaymentOrderId)
-        void reconcilePayment(pendingPaymentOrderId);
+      if (state === 'active') {
+        setClockTick(Date.now());
+        if (live) void refreshAccount();
+        if (pendingPaymentOrderId) void reconcilePayment(pendingPaymentOrderId);
+      }
     });
     return () => {
       subscription.remove();
       appStateSubscription.remove();
     };
-  }, [pendingPaymentOrderId, reconcilePayment]);
+  }, [live, pendingPaymentOrderId, reconcilePayment, refreshAccount]);
 
   const handleBack = useCallback((): boolean => {
     if (logoutDialogOpen) {
@@ -329,6 +491,10 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
   };
 
   const openFunds = (view: FundsSubView): void => {
+    if (view === 'withdraw' && !features.withdrawEnabled) {
+      notifyWarning('Withdrawals are currently disabled.');
+      return;
+    }
     resetNavigation();
     setFundsSubView(view);
     setActiveTab('wallet');
@@ -349,22 +515,35 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
     }
   };
 
-  const handleOpenWhatsApp = (): Promise<void> =>
-    openUrl(
-      WHATSAPP_APP_URL,
-      WHATSAPP_WEB_URL,
+  const handleOpenWhatsApp = (): Promise<void> => {
+    if (!features.whatsappEnabled) {
+      notifyWarning('WhatsApp support is currently disabled.');
+      return Promise.resolve();
+    }
+    return openUrl(
+      supportLinks.whatsappAppUrl,
+      supportLinks.whatsappWebUrl,
       'Unable to open WhatsApp on this device.',
     );
+  };
 
-  const handleJoinTelegram = (): Promise<void> =>
-    openUrl(TELEGRAM_URL, null, 'Unable to open Telegram right now.');
+  const handleJoinTelegram = (): Promise<void> => {
+    if (!features.telegramEnabled) {
+      notifyWarning('Telegram support is currently disabled.');
+      return Promise.resolve();
+    }
+    return openUrl(
+      supportLinks.telegramUrl,
+      null,
+      'Unable to open Telegram right now.',
+    );
+  };
 
   const handleShareApp = async (): Promise<void> => {
     try {
       await Share.share({
-        message: referralCode
-          ? `Join me on Royal Club Matka. Use my invite code: ${referralCode}`
-          : 'Join me on Royal Club Matka.',
+        message: APP_SHARE_MESSAGE,
+        url: APP_SHARE_URL,
       });
     } catch {
       notifyError('Unable to open share sheet.');
@@ -535,15 +714,15 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
           />
         );
       case 'notice':
-        return <NoticeScreen />;
+        return <NoticeScreen noticeBoardHtml={noticeBoardHtml} />;
       case 'gameRates':
         return <GameRatesScreen />;
       case 'gameTiming':
-        return <GameTimingScreen markets={markets} />;
+        return <GameTimingScreen markets={effectiveMarkets} />;
       case 'gameChart':
         return (
           <GameChartScreen
-            markets={markets}
+            markets={effectiveMarkets}
             selectedChart={selectedChart}
             onSelectChart={chart => {
               setSelectedChart(chart);
@@ -579,7 +758,7 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
       case 'gameResults':
         return (
           <GameResultScreen
-            markets={markets}
+            markets={effectiveMarkets}
             onSelectMarket={market => setChartMarket(market)}
           />
         );
@@ -597,10 +776,10 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
     if (sidebarScreen) {
       return renderSidebarScreen();
     }
-    if (selectedMarket && selectedGame) {
+    if (activeSelectedMarket && selectedGame) {
       return (
         <PlayGameScreen
-          market={selectedMarket}
+          market={activeSelectedMarket}
           game={selectedGame}
           balanceRupees={balanceRupees}
           onBack={() => setSelectedGame(null)}
@@ -608,10 +787,10 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
         />
       );
     }
-    if (selectedMarket) {
+    if (activeSelectedMarket) {
       return (
         <MarketGamesScreen
-          market={selectedMarket}
+          market={activeSelectedMarket}
           onSelectGame={game => setSelectedGame(game)}
         />
       );
@@ -620,7 +799,8 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
       case 'home':
         return (
           <HomeScreen
-            markets={markets}
+            markets={effectiveMarkets}
+            noticeMessage={noticeTickerText}
             onPlaceBet={market => setSelectedMarket(market)}
             onOpenChart={market => setChartMarket(market)}
             onOpenRates={() => setSidebarScreen('gameRates')}
@@ -635,6 +815,11 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
             onTelegramPress={() => {
               handleJoinTelegram();
             }}
+            whatsappDisplay={supportLinks.whatsappDisplay}
+            telegramDisplay={supportLinks.telegramDisplay}
+            withdrawEnabled={features.withdrawEnabled}
+            whatsappEnabled={features.whatsappEnabled}
+            telegramEnabled={features.telegramEnabled}
           />
         );
       case 'history':
@@ -649,6 +834,7 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
             transactions={transactions}
             bankDetails={bankDetails}
             subView={fundsSubView}
+            withdrawTerms={withdrawTerms}
             onSubViewChange={setFundsSubView}
             onAddFund={handleAddFund}
             onWithdrawFund={handleWithdrawFund}
@@ -656,7 +842,11 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
             onSupportPress={() => {
               handleOpenWhatsApp();
             }}
+            supportPhoneDisplay={supportLinks.whatsappDisplay}
             live={live}
+            withdrawEnabled={features.withdrawEnabled}
+            upiWithdrawEnabled={features.upiWithdrawEnabled}
+            whatsappEnabled={features.whatsappEnabled}
           />
         );
     }
@@ -694,6 +884,7 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
           activeTab={activeTab}
           onTabPress={handleTabPress}
           bottomInset={insets.bottom}
+          whatsappEnabled={features.whatsappEnabled}
         />
       )}
 
@@ -710,6 +901,7 @@ export function AppShell({ session = null, onLogout, onTokenChange }: { session?
           handleShareApp();
         }}
         onLogoutPress={() => setLogoutDialogOpen(true)}
+        whatsappEnabled={features.whatsappEnabled}
       />
 
       <MarketChartModal
@@ -771,6 +963,65 @@ function App({
 }): React.JSX.Element {
   const [session, setSession] = useState<MobileSession | null>(initialSession);
   const [loading, setLoading] = useState<boolean>(!demo && !initialSession);
+  const [availableRelease, setAvailableRelease] = useState<AppReleaseInfo | null>(null);
+  const [installedVersion, setInstalledVersion] = useState<InstalledAppVersion | null>(null);
+  const [updateModalVisible, setUpdateModalVisible] = useState(false);
+  const [features, setFeatures] = useState<AppFeatureFlags>(DEFAULT_FEATURES);
+  const [checkingMaintenance, setCheckingMaintenance] = useState(false);
+
+  const syncSettingsFlags = useCallback(async (): Promise<void> => {
+    if (demo) return;
+    setCheckingMaintenance(true);
+    try {
+      const settings = await fetchAppSettings();
+      setFeatures({
+        withdrawEnabled: settings.withdrawEnabled !== false,
+        upiWithdrawEnabled: settings.upiWithdrawEnabled !== false,
+        whatsappEnabled: settings.whatsappEnabled !== false,
+        telegramEnabled: settings.telegramEnabled !== false,
+        maintenanceMode: Boolean(settings.maintenanceMode),
+      });
+    } catch {
+      // Keep last known flags if offline or unreachable.
+    } finally {
+      setCheckingMaintenance(false);
+    }
+  }, [demo]);
+
+  const runUpdateCheck = useCallback(async (): Promise<void> => {
+    try {
+      const result = await checkForAppUpdate();
+      if (result.updateAvailable && result.release) {
+        setInstalledVersion(result.installed);
+        setAvailableRelease(result.release);
+        setUpdateModalVisible(true);
+      } else {
+        setUpdateModalVisible(false);
+        setAvailableRelease(null);
+      }
+    } catch {
+      // Ignore update check failures when offline.
+    }
+  }, []);
+
+  useEffect(() => {
+    void runUpdateCheck();
+    void syncSettingsFlags();
+    let previousState = AppState.currentState;
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (
+        (previousState === 'background' || previousState === 'inactive') &&
+        nextState === 'active'
+      ) {
+        void runUpdateCheck();
+        void syncSettingsFlags();
+      }
+      previousState = nextState;
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [runUpdateCheck, syncSettingsFlags]);
 
   useEffect(() => {
     if (demo || initialSession) {
@@ -783,6 +1034,14 @@ function App({
         const storedToken = await getAuthToken();
         if (storedToken && active) {
           setSession({ token: storedToken });
+          return;
+        }
+        const storedRefreshToken = await getRefreshToken();
+        if (storedRefreshToken && active) {
+          const freshToken = await refreshAccessToken();
+          if (active) {
+            setSession({ token: freshToken });
+          }
         }
       } catch {
         // Fallback to login
@@ -799,8 +1058,10 @@ function App({
   }, [demo, initialSession]);
 
   useEffect(() => {
-    void initPushNotifications(session?.token);
-  }, [session?.token]);
+    void initPushNotifications(session?.token, () => {
+      void runUpdateCheck();
+    });
+  }, [session?.token, runUpdateCheck]);
 
   const handleAuthenticated = async (token: string): Promise<void> => {
     try {
@@ -811,16 +1072,16 @@ function App({
     setSession({ token });
   };
 
-  const handleTokenChange = async (token: string): Promise<void> => {
+  const handleTokenChange = useCallback(async (token: string): Promise<void> => {
     try {
       await setAuthToken(token);
     } catch {
       // Ignored
     }
     setSession(previous => (previous ? { ...previous, token } : { token }));
-  };
+  }, []);
 
-  const handleLogout = async (): Promise<void> => {
+  const handleLogout = useCallback(async (): Promise<void> => {
     try {
       await unregisterPushNotifications();
       await removeAuthToken();
@@ -828,7 +1089,22 @@ function App({
       // Ignored
     }
     setSession(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (demo) return;
+    setSessionAuthHandlers({
+      onTokenRefreshed: (nextToken: string) => {
+        void handleTokenChange(nextToken);
+      },
+      onSessionExpired: () => {
+        void handleLogout();
+      },
+    });
+    return () => {
+      setSessionAuthHandlers(null);
+    };
+  }, [demo, handleLogout, handleTokenChange]);
 
   return (
     <SafeAreaProvider>
@@ -838,15 +1114,30 @@ function App({
           <View style={styles.splash}>
             <ActivityIndicator size="large" color={APP_COLORS.gradientStart} />
           </View>
+        ) : features.maintenanceMode ? (
+          <MaintenanceView
+            checking={checkingMaintenance}
+            onRetry={() => {
+              void syncSettingsFlags();
+            }}
+          />
         ) : session || demo ? (
           <AppShell
             session={session}
             onLogout={handleLogout}
             onTokenChange={handleTokenChange}
+            features={features}
+            onFeaturesChange={setFeatures}
           />
         ) : (
           <LoginScreen onAuthenticated={handleAuthenticated} />
         )}
+        <AppUpdateModal
+          visible={updateModalVisible}
+          release={availableRelease}
+          installedVersion={installedVersion}
+          onDismiss={() => setUpdateModalVisible(false)}
+        />
         <FlashMessage position="top" />
       </PaperProvider>
     </SafeAreaProvider>

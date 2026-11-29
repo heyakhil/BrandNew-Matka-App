@@ -1,11 +1,39 @@
 import type { BetRequest } from '../../../packages/matka-rules/src/index';
-import type { SubmittedBidItem } from '../screens/PlayGameScreen';
+import type { SubmittedBidItem } from '../types/matka';
 
 export function toBetRequest(item: SubmittedBidItem): BetRequest {
   const stakePaise = item.stakeRupees * 100;
   if (!Number.isSafeInteger(stakePaise))
     throw new Error('Invalid stake amount.');
   const side = item.side === 'close' ? 'close' : 'open';
+  if (item.slipKind) {
+    switch (item.slipKind) {
+      case 'single':
+        return { game: 'single', side, ank: Number(item.number), stakePaise };
+      case 'jodi':
+        return { game: 'jodi', jodi: item.number, stakePaise };
+      case 'sp':
+        return { game: 'sp', side, panna: item.number, stakePaise };
+      case 'dp':
+        return { game: 'dp', side, panna: item.number, stakePaise };
+      case 'tp':
+        return { game: 'tp', side, panna: item.number, stakePaise };
+      case 'halfSangam': {
+        const [panna, ank] = item.number.split('-');
+        return {
+          game: 'halfSangam',
+          variant: item.halfVariant ?? 'openPannaCloseAnk',
+          panna,
+          ank: Number(ank),
+          stakePaise,
+        };
+      }
+      case 'fullSangam': {
+        const [openPanna, closePanna] = item.number.split('-');
+        return { game: 'fullSangam', openPanna, closePanna, stakePaise };
+      }
+    }
+  }
   switch (item.gameCode) {
     case 'SD':
     case 'SDB':
@@ -68,6 +96,9 @@ export function toBetRequest(item: SubmittedBidItem): BetRequest {
 }
 
 export function stakeForItem(item: SubmittedBidItem): number {
+  if (item.slipKind) {
+    return item.stakeRupees;
+  }
   const digits = item.number.replace(/\D/g, '');
   const n = digits.length;
   switch (item.gameCode) {

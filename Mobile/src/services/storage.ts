@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const TOKEN_KEY = '@royal_club_auth_token';
+const REFRESH_TOKEN_KEY = '@royal_club_refresh_token';
 
 let memoryToken: string | null = null;
+let memoryRefreshToken: string | null = null;
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -50,12 +52,57 @@ export async function setAuthToken(token: string): Promise<void> {
 
 export async function removeAuthToken(): Promise<void> {
   memoryToken = null;
+  memoryRefreshToken = null;
   try {
     const webStorage = getWebStorage();
     if (webStorage) {
       webStorage.removeItem(TOKEN_KEY);
+      webStorage.removeItem(REFRESH_TOKEN_KEY);
     }
     await AsyncStorage.removeItem(TOKEN_KEY);
+    await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
+  } catch {
+    // Fallback to in-memory cache
+  }
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  try {
+    const webStorage = getWebStorage();
+    if (webStorage) {
+      const webToken = webStorage.getItem(REFRESH_TOKEN_KEY);
+      if (webToken) {
+        return webToken;
+      }
+    }
+    const token = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+    return token ?? memoryRefreshToken;
+  } catch {
+    return memoryRefreshToken;
+  }
+}
+
+export async function setRefreshToken(token: string): Promise<void> {
+  memoryRefreshToken = token;
+  try {
+    const webStorage = getWebStorage();
+    if (webStorage) {
+      webStorage.setItem(REFRESH_TOKEN_KEY, token);
+    }
+    await AsyncStorage.setItem(REFRESH_TOKEN_KEY, token);
+  } catch {
+    // Fallback to in-memory cache
+  }
+}
+
+export async function removeRefreshToken(): Promise<void> {
+  memoryRefreshToken = null;
+  try {
+    const webStorage = getWebStorage();
+    if (webStorage) {
+      webStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+    await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
   } catch {
     // Fallback to in-memory cache
   }

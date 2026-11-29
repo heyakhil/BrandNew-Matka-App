@@ -26,21 +26,32 @@ export const styles = StyleSheet.create({
     marginBottom: 14,
   },
   datePill: {
-    flex: 1,
+    flex: 1.45,
     backgroundColor: APP_COLORS.secondary,
     borderRadius: 24,
     borderWidth: 1,
     borderColor: APP_COLORS.border,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     height: 44,
     justifyContent: 'center',
   },
   dateText: {
     color: APP_COLORS.textPrimary,
+    fontSize: 13,
     fontWeight: '600',
   },
   sideMenuWrap: {
-    flex: 1,
+    flex: 0.9,
+  },
+  fullMarketPill: {
+    flex: 0.9,
+    backgroundColor: APP_COLORS.secondary,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: APP_COLORS.border,
+    paddingHorizontal: 14,
+    height: 44,
+    justifyContent: 'center',
   },
   sidePill: {
     backgroundColor: APP_COLORS.secondary,
@@ -90,7 +101,7 @@ export const styles = StyleSheet.create({
     borderColor: APP_COLORS.border,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    gap: 8,
+    gap: 5,
   },
   digitCircle: {
     width: 30,
@@ -140,6 +151,75 @@ export const styles = StyleSheet.create({
   oddEvenBtn: {
     flex: 1,
     borderRadius: 10,
+  },
+  variantBtnLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: APP_COLORS.secondaryElevated,
+    borderWidth: 1,
+    borderColor: APP_COLORS.border,
+  },
+  filterChipActive: {
+    backgroundColor: APP_COLORS.gradientStart,
+    borderColor: APP_COLORS.gradientStart,
+  },
+  filterChipText: {
+    color: APP_COLORS.textPrimary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  filterChipTextActive: {
+    color: APP_COLORS.white,
+  },
+  previewHint: {
+    color: APP_COLORS.gradientStart,
+    fontSize: 12.5,
+    fontWeight: '700',
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  redJodiSection: {
+    marginBottom: 8,
+  },
+  quickPickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  quickPickChip: {
+    width: '17.8%',
+    minWidth: 48,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: APP_COLORS.secondaryElevated,
+    borderWidth: 1,
+    borderColor: APP_COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickPickChipSelected: {
+    backgroundColor: APP_COLORS.gradientStart,
+    borderColor: APP_COLORS.gradientStart,
+  },
+  quickPickText: {
+    color: APP_COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  quickPickTextSelected: {
+    color: APP_COLORS.white,
   },
   addBtn: {
     borderRadius: 10,
@@ -210,25 +290,6 @@ export const styles = StyleSheet.create({
   },
   jodiBulkBtnTextSelected: {
     color: APP_COLORS.white,
-  },
-  bidItemCard: {
-    backgroundColor: APP_COLORS.secondary,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: APP_COLORS.border,
-    marginBottom: 8,
-  },
-  bidItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  bidItemNum: {
-    color: APP_COLORS.accent,
-    fontWeight: '800',
-  },
-  bidItemMeta: {
-    color: APP_COLORS.textSecondary,
   },
   bottomBar: {
     flexDirection: 'row',

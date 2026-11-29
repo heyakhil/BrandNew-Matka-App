@@ -7,36 +7,42 @@ import { GradientButton } from '../atoms/GradientButton';
 
 interface TermsDialogProps {
   visible: boolean;
+  terms?: readonly string[];
   onAccept: () => void;
   onDismiss: () => void;
 }
 
 export const TermsDialog: React.FC<TermsDialogProps> = ({
   visible,
+  terms = WITHDRAW_TERMS,
   onAccept,
   onDismiss,
-}) => (
-  <Modal
-    visible={visible}
-    transparent
-    animationType="fade"
-    onRequestClose={onDismiss}>
-    <View style={styles.backdrop}>
-      <View style={styles.dialog}>
-        <Text style={styles.title}>Terms and Conditions</Text>
-        <View style={styles.terms}>
-          {WITHDRAW_TERMS.map(term => (
-            <View key={term} style={styles.term}>
-              <Icon source="thumb-up" size={19} color="#F5B21F" />
-              <Text style={styles.termText}>{term}</Text>
-            </View>
-          ))}
+}) => {
+  const displayTerms = terms.length > 0 ? terms : WITHDRAW_TERMS;
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onDismiss}>
+      <View style={styles.backdrop}>
+        <View style={styles.dialog}>
+          <Text style={styles.title}>Terms and Conditions</Text>
+          <View style={styles.terms}>
+            {displayTerms.map((term, index) => (
+              <View key={`${index}-${term}`} style={styles.term}>
+                <Icon source="thumb-up" size={19} color="#F5B21F" />
+                <Text style={styles.termText}>{term}</Text>
+              </View>
+            ))}
+          </View>
+          <GradientButton label="ACCEPT" onPress={onAccept} fontSize={14} />
         </View>
-        <GradientButton label="ACCEPT" onPress={onAccept} fontSize={14} />
       </View>
-    </View>
-  </Modal>
-);
+    </Modal>
+  );
+};
 
 const styles = StyleSheet.create({
   backdrop: {

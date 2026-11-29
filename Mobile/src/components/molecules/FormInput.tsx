@@ -7,12 +7,18 @@ import { APP_COLORS } from '../../theme/paperTheme';
 
 export interface FormInputProps extends Omit<TextInputProps, 'label' | 'mode'> {
   label: string;
+  leftIcon?: string;
+  rightIcon?: string;
   containerStyle?: StyleProp<ViewStyle>;
   labelStyle?: StyleProp<TextStyle>;
 }
 
 export const FormInput: React.FC<FormInputProps> = ({
   label,
+  leftIcon,
+  rightIcon,
+  left,
+  right,
   containerStyle,
   labelStyle,
   style,
@@ -21,6 +27,16 @@ export const FormInput: React.FC<FormInputProps> = ({
   ...rest
 }) => {
   const [focused, setFocused] = useState(false);
+
+  const renderAdornmentIcon = (iconName: string): React.ReactNode => (
+    <TextInput.Icon
+      icon={iconName}
+      size={20}
+      color={isInputFocused =>
+        isInputFocused ? APP_COLORS.accent : APP_COLORS.textSecondary
+      }
+    />
+  );
 
   return (
     <View style={containerStyle}>
@@ -34,6 +50,8 @@ export const FormInput: React.FC<FormInputProps> = ({
         mode="outlined"
         accessibilityLabel={label}
         {...rest}
+        left={left ?? (leftIcon ? renderAdornmentIcon(leftIcon) : undefined)}
+        right={right ?? (rightIcon ? renderAdornmentIcon(rightIcon) : undefined)}
         onFocus={args => {
           setFocused(true);
           onFocus?.(args);

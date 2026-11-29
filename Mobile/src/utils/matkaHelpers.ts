@@ -1,4 +1,4 @@
-import type { GameTypeId } from '../types/matka';
+import type { GameTypeId, MarketItem, MarketStatus } from '../types/matka';
 
 const DIGIT_ORDER = (d: number): number => (d === 0 ? 10 : d);
 
@@ -80,6 +80,160 @@ export function getPannasForAnk(ank: number, kind: 'SP' | 'DP'): string[] {
 
   return Array.from(results).sort();
 }
+
+export function getTriplePannas(): string[] {
+  return Array.from({ length: 10 }, (_, d) => `${d}${d}${d}`);
+}
+
+export function getSdDpTpPannas(
+  ank: number,
+  include: { sp?: boolean; dp?: boolean; tp?: boolean } = {
+    sp: true,
+    dp: true,
+    tp: true,
+  },
+): Array<{ panna: string; kind: 'SP' | 'DP' | 'TP' }> {
+  if (!Number.isInteger(ank) || ank < 0 || ank > 9) {
+    return [];
+  }
+  const list: Array<{ panna: string; kind: 'SP' | 'DP' | 'TP' }> = [];
+  if (include.sp) {
+    for (const panna of getPannasForAnk(ank, 'SP')) {
+      list.push({ panna, kind: 'SP' });
+    }
+  }
+  if (include.dp) {
+    for (const panna of getPannasForAnk(ank, 'DP')) {
+      list.push({ panna, kind: 'DP' });
+    }
+  }
+  if (include.tp) {
+    for (const panna of getTriplePannas()) {
+      if (ankFromPanna(panna) === ank) {
+        list.push({ panna, kind: 'TP' });
+      }
+    }
+  }
+  return list;
+}
+
+export function getSpMotorPannas(rawDigits: string): string[] {
+  const digits = Array.from(
+    new Set(rawDigits.replace(/\D/g, '').split('').map(Number)),
+  );
+  if (digits.length < 3) return [];
+  const pannas = new Set<string>();
+  for (let i = 0; i < digits.length; i += 1) {
+    for (let j = i + 1; j < digits.length; j += 1) {
+      for (let k = j + 1; k < digits.length; k += 1) {
+        const sorted = [digits[i], digits[j], digits[k]].sort(
+          (a, b) => DIGIT_ORDER(a) - DIGIT_ORDER(b),
+        );
+        pannas.add(sorted.join(''));
+      }
+    }
+  }
+  return Array.from(pannas).sort();
+}
+
+export function getDpMotorPannas(rawDigits: string): string[] {
+  const digits = Array.from(
+    new Set(rawDigits.replace(/\D/g, '').split('').map(Number)),
+  );
+  if (digits.length < 2) return [];
+  const pannas = new Set<string>();
+  for (const repeat of digits) {
+    for (const other of digits) {
+      if (other === repeat) continue;
+      const sorted = [repeat, repeat, other].sort(
+        (a, b) => DIGIT_ORDER(a) - DIGIT_ORDER(b),
+      );
+      pannas.add(sorted.join(''));
+    }
+  }
+  return Array.from(pannas).sort();
+}
+
+export function getPannaFamilyMembers(
+  rawPanna: string,
+): Array<{ panna: string; kind: 'SP' | 'DP' | 'TP' }> {
+  const canonical = canonicalizePannaInput(rawPanna);
+  if (!canonical) return [];
+  const baseDigits = canonical.split('').map(Number);
+  const members = new Set<string>();
+  for (let mask = 0; mask < 8; mask += 1) {
+    const variant = baseDigits
+      .map((digit, index) => (mask & (1 << index) ? (digit + 5) % 10 : digit))
+      .sort((a, b) => DIGIT_ORDER(a) - DIGIT_ORDER(b))
+      .join('');
+    members.add(variant);
+  }
+  return Array.from(members)
+    .sort()
+    .map(panna => ({
+      panna,
+      kind: classifyPannaKind(panna) ?? 'SP',
+    }));
+}
+
+export function getCyclePattiPannas(
+  first: number,
+  second: number,
+): Array<{ panna: string; kind: 'SP' | 'DP' | 'TP' }> {
+  if (
+    !Number.isInteger(first) ||
+    !Number.isInteger(second) ||
+    first < 0 ||
+    first > 9 ||
+    second < 0 ||
+    second > 9 ||
+    first === second
+  ) {
+    return [];
+  }
+  const pannas = new Set<string>();
+  for (let third = 0; third <= 9; third += 1) {
+    const sorted = [first, second, third]
+      .sort((a, b) => DIGIT_ORDER(a) - DIGIT_ORDER(b))
+      .join('');
+    pannas.add(sorted);
+  }
+  return Array.from(pannas)
+    .sort()
+    .map(panna => ({
+      panna,
+      kind: classifyPannaKind(panna) ?? 'SP',
+    }));
+}
+
+export function getJodiFamilyMembers(rawJodi: string): string[] {
+  if (!/^\d{2}$/.test(rawJodi)) return [];
+  const left = Number(rawJodi[0]);
+  const right = Number(rawJodi[1]);
+  const family = new Set<string>();
+  for (const openAnk of [left, (left + 5) % 10]) {
+    for (const closeAnk of [right, (right + 5) % 10]) {
+      family.add(`${openAnk}${closeAnk}`);
+      family.add(`${closeAnk}${openAnk}`);
+    }
+  }
+  return Array.from(family).sort();
+}
+
+export const RED_TWIN_JODIS: readonly string[] = Array.from(
+  { length: 10 },
+  (_, d) => `${d}${d}`,
+);
+
+export const RED_CUT_JODIS: readonly string[] = Array.from(
+  { length: 10 },
+  (_, d) => `${d}${(d + 5) % 10}`,
+).sort();
+
+export const ALL_RED_JODIS: readonly string[] = [
+  ...RED_TWIN_JODIS,
+  ...RED_CUT_JODIS,
+].sort();
 
 export interface BetValidationResult {
   valid: boolean;
@@ -287,4 +441,66 @@ export function sortMarketsByOpenTime<
     if (closeDiff !== 0) return closeDiff;
     return (a.name ?? '').localeCompare(b.name ?? '');
   });
+}
+
+function currentIndiaMinutes(now: Date): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+    const hour = Number(parts.find(p => p.type === 'hour')?.value ?? 'NaN');
+    const minute = Number(parts.find(p => p.type === 'minute')?.value ?? 'NaN');
+    if (Number.isFinite(hour) && Number.isFinite(minute)) {
+      return hour * 60 + minute;
+    }
+  } catch {
+    // Fallback to device local time
+  }
+  return now.getHours() * 60 + now.getMinutes();
+}
+
+export function resolveLiveMarketStatus(
+  market: Pick<
+    MarketItem,
+    'openTime' | 'closeTime' | 'openBidLastTime' | 'closeBidLastTime' | 'status'
+  >,
+  now: Date = new Date(),
+): MarketStatus {
+  if (market.status === 'closed') {
+    return 'closed';
+  }
+  const open = parseTimeMinutes(market.openTime);
+  const close = parseTimeMinutes(market.closeTime);
+  if (open === Number.MAX_SAFE_INTEGER || close === Number.MAX_SAFE_INTEGER) {
+    return market.status;
+  }
+  const isOvernight = close <= open;
+  const localMinutes = currentIndiaMinutes(now);
+  const elapsed = isOvernight && localMinutes < close ? localMinutes + 1440 : localMinutes;
+
+  const rawOpenBid = parseTimeMinutes(market.openBidLastTime ?? market.openTime);
+  const rawCloseBid = parseTimeMinutes(market.closeBidLastTime ?? market.closeTime);
+  const openCutoff =
+    rawOpenBid === Number.MAX_SAFE_INTEGER
+      ? open
+      : rawOpenBid > open
+      ? rawOpenBid - 1440
+      : rawOpenBid;
+  const closeCutoff =
+    rawCloseBid === Number.MAX_SAFE_INTEGER
+      ? close + (isOvernight ? 1440 : 0)
+      : isOvernight && rawCloseBid <= close
+      ? rawCloseBid + 1440
+      : rawCloseBid;
+
+  if (elapsed >= closeCutoff) {
+    return 'closed';
+  }
+  if (elapsed >= openCutoff && market.status === 'open_running') {
+    return 'close_running';
+  }
+  return market.status;
 }

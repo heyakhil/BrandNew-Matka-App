@@ -6,12 +6,14 @@ import { NoticeTicker } from '../../components/molecules/NoticeTicker';
 import { PromoHeroBanner } from '../../components/molecules/PromoHeroBanner';
 import { InfoModal } from '../../components/organisms/InfoModal';
 import { QuickActionGrid } from '../../components/organisms/QuickActionGrid';
+import { DEFAULT_NOTICE_TICKER } from '../../constants/funds';
 import type { MarketItem } from '../../types/matka';
 import { formatDisplayTime, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
 import { styles } from './styles';
 
 interface HomeScreenProps {
   markets: MarketItem[];
+  noticeMessage?: string;
   onPlaceBet: (market: MarketItem) => void;
   onOpenChart: (market: MarketItem) => void;
   onOpenRates: () => void;
@@ -20,10 +22,16 @@ interface HomeScreenProps {
   onInvite: () => void;
   onWhatsAppPress: () => void;
   onTelegramPress: () => void;
+  whatsappDisplay?: string;
+  telegramDisplay?: string;
+  withdrawEnabled?: boolean;
+  whatsappEnabled?: boolean;
+  telegramEnabled?: boolean;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   markets,
+  noticeMessage,
   onPlaceBet,
   onOpenChart,
   onOpenRates,
@@ -32,6 +40,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onInvite,
   onWhatsAppPress,
   onTelegramPress,
+  whatsappDisplay,
+  telegramDisplay,
+  withdrawEnabled = true,
+  whatsappEnabled = true,
+  telegramEnabled = true,
 }) => {
   const [closedMarket, setClosedMarket] = useState<MarketItem | null>(null);
   const mainMarkets = useMemo(
@@ -41,16 +54,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <View style={styles.container}>
-      <NoticeTicker message="LIMIT : Minimum Bid ₹10 • Maximum Bid ₹10000 • RoyalClubMatka never asks for your OTP" />
+      <NoticeTicker message={noticeMessage?.trim() || DEFAULT_NOTICE_TICKER} />
       <PromoHeroBanner onRatesPress={onOpenRates} />
       <QuickActionGrid
         onAddFunds={onAddFunds}
         onWithdraw={onWithdraw}
         onInvite={onInvite}
+        withdrawEnabled={withdrawEnabled}
       />
       <ContactLinksRow
         onWhatsAppPress={onWhatsAppPress}
         onTelegramPress={onTelegramPress}
+        whatsappDisplay={whatsappDisplay}
+        telegramDisplay={telegramDisplay}
+        whatsappEnabled={whatsappEnabled}
+        telegramEnabled={telegramEnabled}
       />
       <FlatList
         style={styles.marketList}

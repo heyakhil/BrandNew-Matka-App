@@ -11,7 +11,16 @@ import {
   type BetRequest,
   type BettingPhase,
   type MarketResult,
+  type Slip,
 } from "./matka-rules/index.ts";
+import {
+  formatBetParticulars,
+  formatDepositParticulars,
+  formatRefundParticulars,
+  formatReversalParticulars,
+  formatWinParticulars,
+  formatWithdrawalParticulars,
+} from "./passbook.ts";
 import {
   client,
   collections,
@@ -77,16 +86,33 @@ export function bettingPhase(
   day: MarketDay | null
 ): BettingPhase {
   if (!market.active || day?.cancelled) return "cancelled";
+  const sessionDate = marketDate(now, market);
+  const weekday = new Date(`${sessionDate}T12:00:00Z`).getUTCDay();
+  if (
+    (weekday === 6 && market.saturdayOpen === false) ||
+    (weekday === 0 && market.sundayOpen === false)
+  ) {
+    return "cancelled";
+  }
   if (day?.closePanna) return "closed";
   const local = localParts(now, market.timezone);
   const open = minutes(market.openTime);
   const close = minutes(market.closeTime);
   const isOvernight = close <= open;
-  const sessionDate = marketDate(now, market);
   const elapsed =
     sessionDate === local.date ? local.minutes : local.minutes + 1440;
-  const openCutoff = open - market.cutoffMinutes;
-  const closeCutoff = close + (isOvernight ? 1440 : 0) - market.cutoffMinutes;
+  const openCutoff = market.openBidLastTime
+    ? (() => {
+        const raw = minutes(market.openBidLastTime);
+        return raw > open ? raw - 1440 : raw;
+      })()
+    : open - market.cutoffMinutes;
+  const closeCutoff = market.closeBidLastTime
+    ? (() => {
+        const raw = minutes(market.closeBidLastTime);
+        return isOvernight && raw <= close ? raw + 1440 : raw;
+      })()
+    : close + (isOvernight ? 1440 : 0) - market.cutoffMinutes;
   if (elapsed >= closeCutoff) return "closed";
   return elapsed >= openCutoff || day?.openPanna
     ? "afterOpenCutoff"
@@ -106,7 +132,9 @@ async function moveWallet(
   userId: ObjectId,
   amountPaise: number,
   kind: WalletEntry["kind"],
-  referenceId: string
+  referenceId: string,
+  particulars?: string,
+  createdAt = new Date()
 ): Promise<void> {
   if (!Number.isSafeInteger(amountPaise))
     throw new ApiError(400, "Invalid wallet amount.");
@@ -139,7 +167,8 @@ async function moveWallet(
       balanceAfterPaise: nextBalance,
       kind,
       referenceId,
-      createdAt: new Date(),
+      particulars,
+      createdAt,
     },
     { session }
   );
@@ -153,8 +182,8 @@ export async function placeBets(
   requestId?: string
 ): Promise<Bet[]> {
   try {
-    if (requests.length === 0 || requests.length > 50)
-      throw new ApiError(400, "Submit between 1 and 50 entries.");
+    if (requests.length === 0 || requests.length > 250)
+      throw new ApiError(400, "Submit between 1 and 250 entries.");
     const signature = JSON.stringify({
       marketId: marketId.toHexString(),
       requests,
@@ -220,13 +249,22 @@ export async function placeBets(
         });
         const totalStake = safeSum(placed.map((bet) => bet.totalStakePaise));
         const batchId = new ObjectId();
+        const entryCreatedAt = new Date();
+        const particulars = formatBetParticulars(
+          entryCreatedAt,
+          market.name,
+          placed,
+          market.timezone
+        );
         await moveWallet(
           data,
           session,
           user._id,
           -totalStake,
           "bet",
-          batchId.toHexString()
+          batchId.toHexString(),
+          particulars,
+          entryCreatedAt
         );
         await data.bets.insertMany(placed, { session });
         if (requestId)
@@ -335,8 +373,11 @@ export async function declareResult(
           side === "open"
             ? declareOpen(canonical, priced)
             : declareClose(day.openPanna ?? "", canonical, priced);
+        const market = await data.markets.findOne({ _id: marketId }, { session });
         const creditByUser = new Map<string, number>();
+        const winBetsByUser = new Map<string, Array<{ request: BetRequest; slips: Slip[] }>>();
         for (const bet of bets) {
+          const wonSlips: Slip[] = [];
           const updated: StoredSlip[] = bet.slips.map((pricedSlip) => {
             if (
               pricedSlip.status !== "pending" ||
@@ -353,6 +394,7 @@ export async function declareResult(
                 id,
                 safeSum([creditByUser.get(id) ?? 0, outcome.winningPaise])
               );
+              wonSlips.push(pricedSlip.slip);
             }
             return {
               ...pricedSlip,
@@ -360,6 +402,12 @@ export async function declareResult(
               winningPaise: outcome.winningPaise,
             };
           });
+          if (wonSlips.length > 0) {
+            const id = bet.userId.toHexString();
+            const list = winBetsByUser.get(id) ?? [];
+            list.push({ request: bet.request, slips: wonSlips });
+            winBetsByUser.set(id, list);
+          }
           await data.bets.updateOne(
             { _id: bet._id },
             { $set: { slips: updated } },
@@ -374,13 +422,23 @@ export async function declareResult(
         }
         const referenceId = `${marketId}:${date}:${side}:${day.revision}`;
         for (const [id, amount] of creditByUser) {
+          const entryCreatedAt = new Date();
+          const particulars = formatWinParticulars(
+            entryCreatedAt,
+            market?.name ?? "Market",
+            side,
+            winBetsByUser.get(id) ?? [],
+            market?.timezone
+          );
           await moveWallet(
             data,
             session,
             new ObjectId(id),
             amount,
             "win",
-            referenceId
+            referenceId,
+            particulars,
+            entryCreatedAt
           );
         }
         await data.days.updateOne(
@@ -438,11 +496,14 @@ export async function reverseResult(
           side === "open" ? day.openRevision : day.closeRevision;
         if (!declared || declarationRevision === undefined)
           throw new ApiError(409, "Result is not declared.");
+        const market = await data.markets.findOne({ _id: marketId }, { session });
         const bets = await data.bets
           .find({ marketId, date }, { session })
           .toArray();
         const debitByUser = new Map<string, number>();
+        const reversedBetsByUser = new Map<string, Array<{ request: BetRequest; slips: Slip[] }>>();
         for (const bet of bets) {
+          const reversedSlips: Slip[] = [];
           const updated = bet.slips.map((slip) => {
             if ((side === "open") !== settlesOnOpen(slip.slip)) return slip;
             if (slip.winningPaise > 0) {
@@ -451,9 +512,16 @@ export async function reverseResult(
                 id,
                 safeSum([debitByUser.get(id) ?? 0, slip.winningPaise])
               );
+              reversedSlips.push(slip.slip);
             }
             return { ...slip, status: "pending" as const, winningPaise: 0 };
           });
+          if (reversedSlips.length > 0) {
+            const id = bet.userId.toHexString();
+            const list = reversedBetsByUser.get(id) ?? [];
+            list.push({ request: bet.request, slips: reversedSlips });
+            reversedBetsByUser.set(id, list);
+          }
           await data.bets.updateOne(
             { _id: bet._id },
             { $set: { slips: updated } },
@@ -462,13 +530,23 @@ export async function reverseResult(
         }
         const referenceId = `${marketId}:${date}:${side}:${declarationRevision}`;
         for (const [id, amount] of debitByUser) {
+          const entryCreatedAt = new Date();
+          const particulars = formatReversalParticulars(
+            entryCreatedAt,
+            market?.name ?? "Market",
+            side,
+            reversedBetsByUser.get(id) ?? [],
+            market?.timezone
+          );
           await moveWallet(
             data,
             session,
             new ObjectId(id),
             -amount,
             "reversal",
-            referenceId
+            referenceId,
+            particulars,
+            entryCreatedAt
           );
           debitedPaise = safeSum([debitedPaise, amount]);
         }
@@ -509,17 +587,27 @@ export async function cancelMarketDay(
           { upsert: true, returnDocument: "after", session }
         );
         if (!day) throw new ApiError(500, "Could not cancel market day.");
+        const market = await data.markets.findOne({ _id: marketId }, { session });
         const bets = await data.bets
           .find({ marketId, date }, { session })
           .toArray();
         const refunds = new Map<string, number>();
+        const refundBetsByUser = new Map<string, Array<{ request: BetRequest; slips: Slip[] }>>();
         for (const bet of bets) {
+          const refundedSlips: Slip[] = [];
           const updated = bet.slips.map((slip) => {
             if (slip.status !== "pending") return slip;
             const id = bet.userId.toHexString();
             refunds.set(id, safeSum([refunds.get(id) ?? 0, slip.stakePaise]));
+            refundedSlips.push(slip.slip);
             return { ...slip, status: "refunded" as const };
           });
+          if (refundedSlips.length > 0) {
+            const id = bet.userId.toHexString();
+            const list = refundBetsByUser.get(id) ?? [];
+            list.push({ request: bet.request, slips: refundedSlips });
+            refundBetsByUser.set(id, list);
+          }
           await data.bets.updateOne(
             { _id: bet._id },
             { $set: { slips: updated } },
@@ -527,13 +615,23 @@ export async function cancelMarketDay(
           );
         }
         for (const [id, amount] of refunds) {
+          const entryCreatedAt = new Date();
+          const particulars = formatRefundParticulars(
+            entryCreatedAt,
+            market?.name ?? "Market",
+            date,
+            refundBetsByUser.get(id) ?? [],
+            market?.timezone
+          );
           await moveWallet(
             data,
             session,
             new ObjectId(id),
             amount,
             "refund",
-            `${marketId}:${date}`
+            `${marketId}:${date}`,
+            particulars,
+            entryCreatedAt
           );
           refundedPaise = safeSum([refundedPaise, amount]);
         }
@@ -566,13 +664,20 @@ export async function adjustWallet(
           { session }
         );
         if (!user) throw new ApiError(404, "Active player not found.");
+        const entryCreatedAt = new Date();
+        const particulars =
+          amountPaise >= 0
+            ? formatDepositParticulars(entryCreatedAt, "Admin Credit", referenceId)
+            : formatWithdrawalParticulars(entryCreatedAt, "Admin Debit", referenceId);
         await moveWallet(
           data,
           session,
           userId,
           amountPaise,
           "adjustment",
-          referenceId
+          referenceId,
+          particulars,
+          entryCreatedAt
         );
       });
     });
@@ -601,6 +706,15 @@ export async function createWithdrawalRequest(
         if (!user) throw new ApiError(404, "Active player not found.");
 
         const settings = await data.settings.findOne({}, { session });
+        if (settings?.withdrawEnabled === false) {
+          throw new ApiError(403, "Withdrawals are currently disabled.");
+        }
+        if (method === "upi" && settings?.upiWithdrawEnabled === false) {
+          throw new ApiError(
+            403,
+            "UPI withdrawals are currently disabled. Please use Bank transfer."
+          );
+        }
         const minPaise = settings?.minWithdrawalPaise ?? 50_000;
         const maxPaise = settings?.maxWithdrawalPaise ?? 5_000_000;
         if (amountPaise < minPaise || amountPaise > maxPaise) {
@@ -621,6 +735,7 @@ export async function createWithdrawalRequest(
               }
             : {
                 upiId: bankDetails.upiId?.trim() ?? "",
+                upiName: bankDetails.upiName?.trim() ?? "",
               };
 
         if (
@@ -688,13 +803,21 @@ export async function acceptWithdrawalRequest(
         if (req.status !== "pending") {
           throw new ApiError(409, "Withdrawal request has already been processed.");
         }
+        const entryCreatedAt = new Date();
+        const withdrawalDetail = `${req.method.toUpperCase()} Approved${req.adminNote?.trim() ? ` : ${req.adminNote.trim()}` : ""}`;
         await moveWallet(
           data,
           session,
           req.userId,
           -req.amountPaise,
           "adjustment",
-          `WD-${req._id.toHexString()}`
+          `WD-${req._id.toHexString()}`,
+          formatWithdrawalParticulars(
+            entryCreatedAt,
+            withdrawalDetail,
+            req._id.toHexString().slice(-6).toUpperCase()
+          ),
+          entryCreatedAt
         );
         const reviewedAt = new Date();
         const saved = await data.withdrawalRequests.findOneAndUpdate(

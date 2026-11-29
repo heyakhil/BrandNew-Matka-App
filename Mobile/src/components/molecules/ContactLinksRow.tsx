@@ -10,33 +10,51 @@ import { APP_COLORS } from '../../theme/paperTheme';
 interface ContactLinksRowProps {
   onWhatsAppPress: () => void;
   onTelegramPress: () => void;
+  whatsappDisplay?: string;
+  telegramDisplay?: string;
+  whatsappEnabled?: boolean;
+  telegramEnabled?: boolean;
 }
 
 export const ContactLinksRow: React.FC<ContactLinksRowProps> = ({
   onWhatsAppPress,
   onTelegramPress,
-}) => (
-  <View style={styles.row}>
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel="Chat on WhatsApp"
-      onPress={onWhatsAppPress}
-      style={styles.link}>
-      <Icon source="whatsapp" size={24} color="#25D366" />
-      <Text style={styles.text}>{SUPPORT_PHONE_DISPLAY}</Text>
-    </Pressable>
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel="Join Telegram"
-      onPress={onTelegramPress}
-      style={styles.link}>
-      <Icon source="send-circle" size={26} color="#2AABEE" />
-      <Text style={styles.text} numberOfLines={1}>
-        {TELEGRAM_DISPLAY}
-      </Text>
-    </Pressable>
-  </View>
-);
+  whatsappDisplay = SUPPORT_PHONE_DISPLAY,
+  telegramDisplay = TELEGRAM_DISPLAY,
+  whatsappEnabled = true,
+  telegramEnabled = true,
+}) => {
+  if (!whatsappEnabled && !telegramEnabled) {
+    return null;
+  }
+
+  return (
+    <View style={styles.row}>
+      {whatsappEnabled ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Chat on WhatsApp"
+          onPress={onWhatsAppPress}
+          style={styles.link}>
+          <Icon source="whatsapp" size={24} color="#25D366" />
+          <Text style={styles.text}>{whatsappDisplay}</Text>
+        </Pressable>
+      ) : null}
+      {telegramEnabled ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Join Telegram"
+          onPress={onTelegramPress}
+          style={styles.link}>
+          <Icon source="send-circle" size={26} color="#2AABEE" />
+          <Text style={styles.text} numberOfLines={1}>
+            {telegramDisplay}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+};
 
 const styles = StyleSheet.create({
   row: {

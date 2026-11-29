@@ -11,7 +11,7 @@ interface PassbookRowProps {
 
 export const PASSBOOK_COLUMN_WIDTHS = {
   date: 105,
-  particulars: 250,
+  particulars: 280,
   previous: 120,
   amount: 135,
   current: 120,
@@ -64,6 +64,7 @@ export const PassbookRow: React.FC<PassbookRowProps> = ({ transaction }) => {
       </View>
       {expanded && (
         <View style={styles.details}>
+          <Text style={styles.detail}>{transaction.title}</Text>
           <Text style={styles.detail}>
             Status: {transaction.status} · {transaction.timestamp}
           </Text>

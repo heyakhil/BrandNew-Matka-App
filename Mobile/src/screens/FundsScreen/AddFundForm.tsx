@@ -5,6 +5,7 @@ import { AmountChips } from '../../components/molecules/AmountChips';
 import { PillInput } from '../../components/molecules/PillInput';
 import { WalletInfoCard } from '../../components/molecules/WalletInfoCard';
 import { MIN_DEPOSIT_RUPEES, QUICK_ADD_AMOUNTS } from '../../constants/funds';
+import { notifyError, notifyWarning } from '../../services/flashMessage';
 import type { UserProfile } from '../../types/matka';
 import { styles } from './styles';
 
@@ -20,28 +21,25 @@ export const AddFundForm: React.FC<AddFundFormProps> = ({
   onSubmit,
 }) => {
   const [amountText, setAmountText] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const minimumDepositRupees = __DEV__ ? 1 : MIN_DEPOSIT_RUPEES;
 
   const handleChange = (value: string): void => {
     setAmountText(value.replace(/\D/g, ''));
-    setError(null);
   };
 
   const handleSubmit = async (): Promise<void> => {
     const amount = Number(amountText);
     if (!Number.isInteger(amount) || amount < minimumDepositRupees) {
-      setError(`Minimum amount is ₹${minimumDepositRupees}.`);
+      notifyWarning(`Minimum amount is ₹${minimumDepositRupees}.`);
       return;
     }
     setSubmitting(true);
-    setError(null);
     try {
       await onSubmit(amount);
       setAmountText('');
     } catch (caught) {
-      setError(
+      notifyError(
         caught instanceof Error
           ? caught.message
           : 'Unable to open the payment gateway.',
@@ -67,7 +65,6 @@ export const AddFundForm: React.FC<AddFundFormProps> = ({
           value={amountText}
           onChangeText={handleChange}
           maxLength={7}
-          error={error}
         />
         <AmountChips
           amounts={QUICK_ADD_AMOUNTS}
@@ -77,7 +74,9 @@ export const AddFundForm: React.FC<AddFundFormProps> = ({
       <View style={styles.footer}>
         <GradientButton
           label="ADD CASH"
-          onPress={() => void handleSubmit()}
+          onPress={() => {
+            handleSubmit().catch(() => {});
+          }}
           height={50}
           loading={submitting}
         />

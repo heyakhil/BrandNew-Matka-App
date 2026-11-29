@@ -6,9 +6,13 @@ import { APP_COLORS } from '../../theme/paperTheme';
 
 interface SupportCardProps {
   onPress: () => void;
+  phoneDisplay?: string;
 }
 
-export const SupportCard: React.FC<SupportCardProps> = ({ onPress }) => (
+export const SupportCard: React.FC<SupportCardProps> = ({
+  onPress,
+  phoneDisplay = SUPPORT_PHONE_DISPLAY,
+}) => (
   <Pressable
     accessibilityRole="button"
     accessibilityLabel="Contact support on WhatsApp"
@@ -21,7 +25,7 @@ export const SupportCard: React.FC<SupportCardProps> = ({ onPress }) => (
       <Icon source="whatsapp" size={44} color="#25D366" />
       <View style={styles.info}>
         <Text style={styles.hours}>{SUPPORT_HOURS}</Text>
-        <Text style={styles.phone}>{SUPPORT_PHONE_DISPLAY}</Text>
+        <Text style={styles.phone}>{phoneDisplay}</Text>
       </View>
     </View>
   </Pressable>

@@ -7,7 +7,6 @@ import {
   onNotificationOpenedApp,
   getInitialNotification,
   subscribeToTopic,
-  unsubscribeFromTopic,
   requestPermission,
   AuthorizationStatus,
   type RemoteMessage,
@@ -55,7 +54,10 @@ export async function requestNotificationPermission(): Promise<boolean> {
   }
 }
 
-export async function initPushNotifications(authToken?: string | null): Promise<void> {
+export async function initPushNotifications(
+  authToken?: string | null,
+  onAppUpdateNotification?: () => void,
+): Promise<void> {
   try {
     if (authToken) {
       activeAuthToken = authToken;
@@ -123,6 +125,9 @@ export async function initPushNotifications(authToken?: string | null): Promise<
         (remoteMessage: RemoteMessage) => {
           try {
             console.log('[Push] Foreground message received:', remoteMessage);
+            if (remoteMessage.data?.type === 'app_update') {
+              onAppUpdateNotification?.();
+            }
             const title = remoteMessage.notification?.title ?? 'Royal Club Alert';
             const body = remoteMessage.notification?.body ?? '';
             showMessage({
@@ -143,12 +148,18 @@ export async function initPushNotifications(authToken?: string | null): Promise<
     // Background notification tap
     onNotificationOpenedApp(messaging, (remoteMessage: RemoteMessage) => {
       console.log('[Push] App opened from background notification:', remoteMessage);
+      if (remoteMessage.data?.type === 'app_update') {
+        onAppUpdateNotification?.();
+      }
     });
 
     // Check if app was opened from quit state
     const initialNotification = await getInitialNotification(messaging);
     if (initialNotification) {
       console.log('[Push] App opened from quit state notification:', initialNotification);
+      if (initialNotification.data?.type === 'app_update') {
+        onAppUpdateNotification?.();
+      }
     }
   } catch (error) {
     console.error('[Push] Setup push notifications failed:', error);

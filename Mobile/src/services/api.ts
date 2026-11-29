@@ -10,9 +10,16 @@ import type {
 } from '../types/matka';
 import { sortMarketsByOpenTime } from '../utils/matkaHelpers';
 import { resolveApiUrl } from './apiConfig';
+import {
+  getRefreshToken,
+  removeAuthToken,
+  setAuthToken,
+  setRefreshToken,
+} from './storage';
 
 interface Session {
   token: string;
+  refreshToken?: string;
   user: { name: string; phone: string; balancePaise: number };
 }
 
@@ -57,8 +64,48 @@ interface EntryResponse {
   amountPaise: number;
   balanceAfterPaise: number;
   kind: 'bet' | 'win' | 'reversal' | 'refund' | 'adjustment';
+  referenceId?: string;
+  particulars?: string;
   createdAt: string;
 }
+
+const inferTransactionMode = (
+  particulars: string | undefined,
+  kind: 'deposit' | 'withdraw' | 'bet' | 'win',
+): string => {
+  const text = (particulars ?? '').toLowerCase();
+  if (text.includes('upi')) return 'Upi';
+  if (text.includes('bank')) return 'Bank';
+  if (text.includes('pay0') || text.includes('gateway')) return 'Online';
+  if (text.includes('admin')) return 'Admin';
+  if (text.includes('bonus')) return 'Bonus';
+  return kind === 'withdraw' ? 'Upi' : 'Wallet';
+};
+
+const formatPassbookDateTime = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
+const formatFallbackParticulars = (entry: EntryResponse): string => {
+  const ts = formatPassbookDateTime(entry.createdAt);
+  switch (entry.kind) {
+    case 'bet':
+      return `Game ( ${ts} : Bet Placed )`;
+    case 'win':
+      return `Win ( ${ts} : Market Win Credited )`;
+    case 'refund':
+      return `Refund ( ${ts} : Market Refund Credited )`;
+    case 'reversal':
+      return `Reversal ( ${ts} : Result Reversed )`;
+    case 'adjustment':
+      return entry.amountPaise >= 0
+        ? `Deposit ( ${ts} : Wallet Credited )`
+        : `Withdrawal ( ${ts} : Wallet Debited )`;
+  }
+};
 interface WithdrawalRequestResponse {
   _id: string;
   amountPaise: number;
@@ -74,12 +121,119 @@ const requestError = (error: unknown): Error => {
   return error instanceof Error ? error : new Error('Request failed. Please try again.');
 };
 
+export interface SessionAuthHandlers {
+  onTokenRefreshed?: (token: string) => void;
+  onSessionExpired?: () => void;
+}
+
+let sessionHandlers: SessionAuthHandlers | null = null;
+let refreshInFlight: Promise<string> | null = null;
+
+export function setSessionAuthHandlers(
+  handlers: SessionAuthHandlers | null,
+): void {
+  sessionHandlers = handlers;
+}
+
+class AuthExpiredError extends Error {}
+
+function decodeJwtExpSeconds(token: string): number | null {
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(
+      normalized.length + ((4 - (normalized.length % 4)) % 4),
+      '=',
+    );
+    const atobFn = (globalThis as { atob?: (s: string) => string }).atob;
+    if (typeof atobFn !== 'function') return null;
+    const parsed = JSON.parse(atobFn(padded)) as { exp?: unknown };
+    return typeof parsed.exp === 'number' ? parsed.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+function isJwtExpiringSoon(token: string, bufferSeconds = 60): boolean {
+  const expSeconds = decodeJwtExpSeconds(token);
+  if (expSeconds === null) return false;
+  return expSeconds * 1000 <= Date.now() + bufferSeconds * 1000;
+}
+
+export async function refreshAccessToken(): Promise<string> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async (): Promise<string> => {
+    const storedRefreshToken = await getRefreshToken();
+    if (!storedRefreshToken) {
+      await removeAuthToken();
+      sessionHandlers?.onSessionExpired?.();
+      throw new AuthExpiredError('Session expired. Please log in again.');
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20_000);
+    try {
+      const response = await fetch(`${resolveApiUrl()}/auth/refresh`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: storedRefreshToken }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        token?: string;
+        refreshToken?: string;
+        error?: string;
+      };
+      if (response.status === 401 || response.status === 403) {
+        await removeAuthToken();
+        sessionHandlers?.onSessionExpired?.();
+        throw new AuthExpiredError(
+          payload.error ?? 'Session expired. Please log in again.',
+        );
+      }
+      if (!response.ok || !payload.token) {
+        throw new Error(payload.error ?? 'Unable to refresh session.');
+      }
+      await setAuthToken(payload.token);
+      if (payload.refreshToken) {
+        await setRefreshToken(payload.refreshToken);
+      }
+      sessionHandlers?.onTokenRefreshed?.(payload.token);
+      return payload.token;
+    } catch (error) {
+      if (error instanceof AuthExpiredError) throw error;
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error('The session refresh request timed out. Please try again.');
+      }
+      throw requestError(error);
+    } finally {
+      clearTimeout(timeout);
+    }
+  })();
+
+  try {
+    return await refreshInFlight;
+  } finally {
+    refreshInFlight = null;
+  }
+}
+
 async function request<T>(
   path: string,
   token?: string,
   body?: object,
   method = 'POST',
+  allowRetry = true,
 ): Promise<T> {
+  let activeToken = token;
+  if (activeToken && allowRetry && isJwtExpiringSoon(activeToken)) {
+    const hasRefresh = await getRefreshToken();
+    if (hasRefresh) {
+      activeToken = await refreshAccessToken();
+    }
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
@@ -88,10 +242,15 @@ async function request<T>(
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+    if (response.status === 401 && activeToken && allowRetry) {
+      clearTimeout(timeout);
+      const nextToken = await refreshAccessToken();
+      return await request<T>(path, nextToken, body, method, false);
+    }
     if (response.status === 204) return undefined as T;
     const data: T | { error: string } = await response.json();
     if (!response.ok)
@@ -102,6 +261,9 @@ async function request<T>(
       );
     return data as T;
   } catch (error) {
+    if (error instanceof AuthExpiredError) {
+      throw error;
+    }
     if (error instanceof Error && error.name === 'AbortError')
       throw new Error('The payment request timed out. Please try again.');
     throw requestError(error);
@@ -110,19 +272,48 @@ async function request<T>(
   }
 }
 
-export const loginPlayer = (phone: string, password: string): Promise<Session> =>
-  request<Session>('/auth/login', undefined, { phone, password });
+export const loginPlayer = async (
+  phone: string,
+  password: string,
+): Promise<Session> => {
+  try {
+    const session = await request<Session>('/auth/login', undefined, {
+      phone,
+      password,
+    });
+    await setAuthToken(session.token);
+    if (session.refreshToken) {
+      await setRefreshToken(session.refreshToken);
+    }
+    return session;
+  } catch (error) {
+    throw error;
+  }
+};
 
 export const startPlayerRegistration = (
   details: PlayerRegistration,
 ): Promise<{ challengeId: string }> =>
   request<{ challengeId: string }>('/auth/register/start', undefined, details);
 
-export const verifyPlayerRegistration = (
+export const verifyPlayerRegistration = async (
   challengeId: string,
   otp: string,
-): Promise<Session> =>
-  request<Session>('/auth/register/verify', undefined, { challengeId, otp });
+): Promise<Session> => {
+  try {
+    const session = await request<Session>('/auth/register/verify', undefined, {
+      challengeId,
+      otp,
+    });
+    await setAuthToken(session.token);
+    if (session.refreshToken) {
+      await setRefreshToken(session.refreshToken);
+    }
+    return session;
+  } catch (error) {
+    throw error;
+  }
+};
 
 export const startPlayerPasswordReset = (
   phone: string,
@@ -182,6 +373,29 @@ function slipNumber(slip: Slip): string {
   }
 }
 
+export interface AppSettingsResponse {
+  whatsappNumber?: string;
+  telegramLink?: string;
+  withdrawTerms?: string;
+  noticeTickerText?: string;
+  noticeBoardHtml?: string;
+  minWithdrawalPaise?: number;
+  maxWithdrawalPaise?: number;
+  withdrawEnabled?: boolean;
+  upiWithdrawEnabled?: boolean;
+  whatsappEnabled?: boolean;
+  telegramEnabled?: boolean;
+  maintenanceMode?: boolean;
+}
+
+export async function fetchAppSettings(): Promise<AppSettingsResponse> {
+  try {
+    return await request<AppSettingsResponse>('/settings');
+  } catch (error) {
+    throw requestError(error);
+  }
+}
+
 export async function loadAccount(
   token: string,
 ): Promise<{
@@ -192,9 +406,25 @@ export async function loadAccount(
   profile: UserProfile;
   bankDetails: BankDetails;
   referralCode: string;
+  support: {
+    whatsappNumber: string;
+    telegramLink: string;
+  };
+  appCopy?: {
+    withdrawTerms?: string;
+    noticeTickerText?: string;
+    noticeBoardHtml?: string;
+  };
+  features?: {
+    withdrawEnabled: boolean;
+    upiWithdrawEnabled: boolean;
+    whatsappEnabled: boolean;
+    telegramEnabled: boolean;
+    maintenanceMode: boolean;
+  };
 }> {
   try {
-    const [marketRows, betRows, entries, withdrawalRows, user] = await Promise.all([
+    const [marketRows, betRows, entries, withdrawalRows, user, settings] = await Promise.all([
       request<MarketResponse[]>('/markets'),
       request<BetResponse[]>('/me/bets', token),
       request<EntryResponse[]>('/me/passbook', token),
@@ -207,6 +437,7 @@ export async function loadAccount(
         balancePaise: number;
         bankDetails?: Partial<BankDetails> | null;
       }>('/me', token),
+      request<AppSettingsResponse | null>('/settings').catch(() => null),
     ]);
     const markets: MarketItem[] = sortMarketsByOpenTime(
       marketRows.map(market => ({
@@ -266,24 +497,29 @@ export async function loadAccount(
             : 'Pending',
       })),
     );
-    const entryTransactions: Array<WalletTransaction & { sortTime: number }> = entries.map(entry => ({
-      id: entry._id,
-      type:
+    const entryTransactions: Array<WalletTransaction & { sortTime: number }> = entries.map(entry => {
+      const txType: WalletTransaction['type'] =
         entry.kind === 'bet'
           ? 'bet'
           : entry.kind === 'win' || entry.kind === 'refund'
           ? 'win'
           : entry.amountPaise < 0
           ? 'withdraw'
-          : 'deposit',
-      title: entry.kind,
-      amountRupees: Math.abs(entry.amountPaise) / 100,
-      beforeBalance: (entry.balanceAfterPaise - entry.amountPaise) / 100,
-      afterBalance: entry.balanceAfterPaise / 100,
-      status: 'Completed',
-      timestamp: new Date(entry.createdAt).toLocaleString('en-IN'),
-      sortTime: new Date(entry.createdAt).getTime(),
-    }));
+          : 'deposit';
+      return {
+        id: entry._id,
+        type: txType,
+        title: entry.particulars?.trim() || formatFallbackParticulars(entry),
+        amountRupees: Math.abs(entry.amountPaise) / 100,
+        beforeBalance: (entry.balanceAfterPaise - entry.amountPaise) / 100,
+        afterBalance: entry.balanceAfterPaise / 100,
+        status: 'Completed',
+        timestamp: new Date(entry.createdAt).toLocaleString('en-IN'),
+        transactionId: entry.referenceId?.trim() || entry._id,
+        mode: inferTransactionMode(entry.particulars, txType),
+        sortTime: new Date(entry.createdAt).getTime(),
+      };
+    });
     const pendingOrRejectedWithdrawals: Array<WalletTransaction & { sortTime: number }> =
       withdrawalRows
         .filter(item => item.status !== 'approved')
@@ -292,11 +528,13 @@ export async function loadAccount(
           type: 'withdraw',
           title:
             item.status === 'rejected'
-              ? `Withdrawal (${item.method.toUpperCase()}) - Rejected${item.adminNote ? `: ${item.adminNote}` : ''}`
-              : `Withdrawal Request (${item.method.toUpperCase()})`,
+              ? `Withdrawal ( ${formatPassbookDateTime(item.createdAt)} : ${item.method.toUpperCase()} Rejected${item.adminNote ? ` : ${item.adminNote}` : ''} )`
+              : `Withdrawal Request ( ${formatPassbookDateTime(item.createdAt)} : ${item.method.toUpperCase()} Pending )`,
           amountRupees: item.amountPaise / 100,
           status: item.status === 'pending' ? 'Pending' : 'Rejected',
           timestamp: new Date(item.createdAt).toLocaleString('en-IN'),
+          transactionId: item._id,
+          mode: item.method === 'upi' ? 'Upi' : 'Bank',
           sortTime: new Date(item.createdAt).getTime(),
         }));
     const transactions: WalletTransaction[] = [
@@ -317,11 +555,28 @@ export async function loadAccount(
         accountNumber: user.bankDetails?.accountNumber ?? '',
         ifscCode: user.bankDetails?.ifscCode ?? '',
         upiId: user.bankDetails?.upiId ?? '',
+        upiName: user.bankDetails?.upiName ?? '',
       },
       profile: {
         email: user.email ?? '',
         name: user.name || 'Royal Club Member',
         phone: user.phone,
+      },
+      support: {
+        whatsappNumber: settings?.whatsappNumber ?? '',
+        telegramLink: settings?.telegramLink ?? '',
+      },
+      appCopy: {
+        withdrawTerms: settings?.withdrawTerms ?? '',
+        noticeTickerText: settings?.noticeTickerText ?? '',
+        noticeBoardHtml: settings?.noticeBoardHtml ?? '',
+      },
+      features: {
+        withdrawEnabled: settings?.withdrawEnabled !== false,
+        upiWithdrawEnabled: settings?.upiWithdrawEnabled !== false,
+        whatsappEnabled: settings?.whatsappEnabled !== false,
+        telegramEnabled: settings?.telegramEnabled !== false,
+        maintenanceMode: Boolean(settings?.maintenanceMode),
       },
     };
   } catch (error) {
@@ -346,6 +601,7 @@ export async function saveBankDetailsApi(
       accountNumber: saved.accountNumber ?? '',
       ifscCode: saved.ifscCode ?? '',
       upiId: saved.upiId ?? '',
+      upiName: saved.upiName ?? '',
     };
   } catch (error) {
     throw requestError(error);
@@ -451,19 +707,15 @@ export async function changePassword(
   newPassword: string,
 ): Promise<string> {
   try {
-    const response = await fetch(`${resolveApiUrl()}/me/password`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    if (!response.ok) {
-      const body: { error?: string } = await response.json();
-      throw new Error(body.error ?? 'Unable to change password.');
+    const body = await request<{ token: string; refreshToken?: string }>(
+      '/me/password',
+      token,
+      { currentPassword, newPassword },
+    );
+    await setAuthToken(body.token);
+    if (body.refreshToken) {
+      await setRefreshToken(body.refreshToken);
     }
-    const body: { token: string } = await response.json();
     return body.token;
   } catch (error) {
     throw requestError(error);
@@ -493,17 +745,19 @@ export async function removeFcmTokenApi(
   }
 }
 
-export interface AppNotification {
-  _id: string;
-  title: string;
-  description: string;
-  topic?: string;
-  createdAt: string;
+export interface MarketChartEntry {
+  date: string;
+  result: string;
 }
 
-export async function fetchNotifications(): Promise<AppNotification[]> {
+export async function fetchMarketChart(
+  marketId: string,
+): Promise<MarketChartEntry[]> {
   try {
-    return await request<AppNotification[]>('/notifications', undefined, undefined, 'GET');
+    const data = await request<{ entries?: MarketChartEntry[] }>(
+      `/markets/${encodeURIComponent(marketId)}/chart`,
+    );
+    return Array.isArray(data.entries) ? data.entries : [];
   } catch (error) {
     throw requestError(error);
   }

@@ -119,6 +119,8 @@ export interface WalletTransaction {
   afterBalance?: number;
   status: 'Completed' | 'Pending' | 'Rejected';
   timestamp: string;
+  transactionId?: string;
+  mode?: string;
 }
 
 export interface BankDetails {
@@ -127,4 +129,25 @@ export interface BankDetails {
   accountNumber: string;
   ifscCode: string;
   upiId: string;
+  upiName?: string;
+}
+
+export type SlipKind =
+  | 'single'
+  | 'jodi'
+  | 'sp'
+  | 'dp'
+  | 'tp'
+  | 'halfSangam'
+  | 'fullSangam';
+
+export interface SubmittedBidItem {
+  gameCode: GameTypeId;
+  gameName: string;
+  side: SessionSide | 'full';
+  number: string;
+  stakeRupees: number;
+  potentialWinRupees: number;
+  slipKind?: SlipKind;
+  halfVariant?: 'openPannaCloseAnk' | 'openAnkClosePanna';
 }

@@ -1,7 +1,15 @@
-import React, { useMemo } from 'react';
-import { FlatList, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Button, Card, Icon, Text } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { fetchMarketChart, type MarketChartEntry } from '../../services/api';
 import { APP_COLORS } from '../../theme/paperTheme';
 import type { MarketItem } from '../../types/matka';
 import { isRedJodiPair, sortMarketsByOpenTime } from '../../utils/matkaHelpers';
@@ -19,7 +27,7 @@ export interface SelectedChart {
   mode: ChartMode;
 }
 
-interface ChartWeekRow {
+export interface ChartWeekRow {
   range: string;
   days: [string, string, string, string, string, string, string];
 }
@@ -30,6 +38,98 @@ interface ParsedPanelData {
   close: [string, string, string];
   isPlaceholder: boolean;
   isRed: boolean;
+}
+
+function formatUtcDate(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function todayIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseChartLine(
+  result: string,
+): { jodi: string; panel: string } | null {
+  const trimmed = result.trim();
+  const fullMatch = /^(\d{3})-(\d{2})-(\d{3})$/.exec(trimmed);
+  if (fullMatch) {
+    return {
+      jodi: fullMatch[2],
+      panel: `${fullMatch[1]}\n${fullMatch[2]}\n${fullMatch[3]}`,
+    };
+  }
+  const openOnlyMatch = /^(\d{3})-(\d)$/.exec(trimmed);
+  if (openOnlyMatch) {
+    return {
+      jodi: `${openOnlyMatch[2]}X`,
+      panel: `${openOnlyMatch[1]}\n${openOnlyMatch[2]}X\n***`,
+    };
+  }
+  return null;
+}
+
+export function buildChartWeeks(
+  entries: readonly MarketChartEntry[],
+  mode: 'Jodi' | 'Panel',
+): ChartWeekRow[] {
+  const fallbackCell = mode === 'Jodi' ? 'XX' : '***';
+  const weeksMap = new Map<
+    string,
+    {
+      monday: string;
+      range: string;
+      days: [string, string, string, string, string, string, string];
+    }
+  >();
+
+  for (const entry of entries) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) continue;
+    const parsed = parseChartLine(entry.result);
+    if (!parsed) continue;
+
+    const utcDate = new Date(`${entry.date}T00:00:00.000Z`);
+    if (Number.isNaN(utcDate.getTime())) continue;
+
+    // Map JS weekday (Sun=0..Sat=6) to chart column index (Mon=0..Sun=6).
+    const dayIndex = (utcDate.getUTCDay() + 6) % 7;
+    const mondayDate = new Date(utcDate);
+    mondayDate.setUTCDate(utcDate.getUTCDate() - dayIndex);
+    const sundayDate = new Date(mondayDate);
+    sundayDate.setUTCDate(mondayDate.getUTCDate() + 6);
+
+    const mondayStr = formatUtcDate(mondayDate);
+    const sundayStr = formatUtcDate(sundayDate);
+    let bucket = weeksMap.get(mondayStr);
+    if (!bucket) {
+      bucket = {
+        monday: mondayStr,
+        range: `${mondayStr}\nTo\n${sundayStr}`,
+        days: [
+          fallbackCell,
+          fallbackCell,
+          fallbackCell,
+          fallbackCell,
+          fallbackCell,
+          fallbackCell,
+          fallbackCell,
+        ],
+      };
+      weeksMap.set(mondayStr, bucket);
+    }
+    bucket.days[dayIndex] = mode === 'Jodi' ? parsed.jodi : parsed.panel;
+  }
+
+  return Array.from(weeksMap.values())
+    .sort((a, b) => a.monday.localeCompare(b.monday))
+    .map(({ range, days }) => ({ range, days }));
 }
 
 function parsePanelValue(val: string): ParsedPanelData {
@@ -51,16 +151,13 @@ function parsePanelValue(val: string): ParsedPanelData {
   }
 
   const parts = trimmed.split(/[\n\- ]+/).map(p => p.trim());
-  if (
-    parts.length === 3 &&
-    parts[0].length === 3 &&
-    parts[1].length === 2 &&
-    parts[2].length === 3
-  ) {
+  if (parts.length === 3 && parts[0].length === 3 && parts[1].length === 2) {
     const openDigits = parts[0].split('') as [string, string, string];
     const jodi = parts[1];
-    const closeDigits = parts[2].split('') as [string, string, string];
-    const isRed = isRedJodiPair(jodi);
+    const closeDigits = (
+      parts[2] === '***' ? ['x', 'x', 'x'] : parts[2].split('')
+    ) as [string, string, string];
+    const isRed = parts[2] === '***' || isRedJodiPair(jodi);
     return {
       open: openDigits,
       jodi,
@@ -84,7 +181,6 @@ const PanelCell: React.FC<{ value: string }> = ({ value }) => {
 
   return (
     <View style={styles.panelBox}>
-      {/* Row 1: Open Digit 0, Spacer, Close Digit 0 */}
       <View style={styles.panelRow}>
         <Text style={[styles.panelDigit, data.isRed && styles.redText]}>
           {data.open[0]}
@@ -95,7 +191,6 @@ const PanelCell: React.FC<{ value: string }> = ({ value }) => {
         </Text>
       </View>
 
-      {/* Row 2: Open Digit 1, Jodi (center), Close Digit 1 */}
       <View style={styles.panelRow}>
         <Text style={[styles.panelDigit, data.isRed && styles.redText]}>
           {data.open[1]}
@@ -108,7 +203,6 @@ const PanelCell: React.FC<{ value: string }> = ({ value }) => {
         </Text>
       </View>
 
-      {/* Row 3: Open Digit 2, Spacer, Close Digit 2 */}
       <View style={styles.panelRow}>
         <Text style={[styles.panelDigit, data.isRed && styles.redText]}>
           {data.open[2]}
@@ -123,7 +217,8 @@ const PanelCell: React.FC<{ value: string }> = ({ value }) => {
 };
 
 const JodiCell: React.FC<{ value: string }> = ({ value }) => {
-  const isPlaceholder = value === 'XX' || value === 'xx' || value === '***';
+  const isPlaceholder =
+    value === 'XX' || value === 'xx' || value === '***' || value.endsWith('X');
   const isRed = isPlaceholder || isRedJodiPair(value);
 
   return (
@@ -135,107 +230,74 @@ const JodiCell: React.FC<{ value: string }> = ({ value }) => {
   );
 };
 
-const SAMPLE_JODI_WEEKS: ChartWeekRow[] = [
-  { range: '2026-06-01\nTo\n2026-06-07', days: ['XX', 'XX', 'XX', 'XX', 'XX', 'XX', 'XX'] },
-  { range: '2026-06-08\nTo\n2026-06-14', days: ['XX', 'XX', 'XX', 'XX', 'XX', 'XX', 'XX'] },
-  { range: '2026-06-15\nTo\n2026-06-21', days: ['XX', 'XX', 'XX', 'XX', 'XX', 'XX', 'XX'] },
-  { range: '2026-08-03\nTo\n2026-08-09', days: ['XX', 'XX', '32', '81', '97', '15', '61'] },
-  { range: '2026-08-10\nTo\n2026-08-16', days: ['76', '04', '94', '27', '59', 'XX', '53'] },
-  { range: '2026-08-17\nTo\n2026-08-23', days: ['45', '22', '97', '15', '50', '89', '82'] },
-  { range: '2026-08-24\nTo\n2026-08-30', days: ['53', '32', '51', '85', '14', '96', '16'] },
-  { range: '2026-08-31\nTo\n2026-09-06', days: ['29', '53', '35', '71', '24', '69', '65'] },
-];
-
-const SAMPLE_PANEL_WEEKS: ChartWeekRow[] = [
-  { range: '2026-06-01\nTo\n2026-06-07', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-06-08\nTo\n2026-06-14', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-06-15\nTo\n2026-06-21', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-06-22\nTo\n2026-06-28', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-06-29\nTo\n2026-07-05', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-07-06\nTo\n2026-07-12', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-07-13\nTo\n2026-07-19', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-07-20\nTo\n2026-07-26', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  { range: '2026-07-27\nTo\n2026-08-02', days: ['***', '***', '***', '***', '***', '***', '***'] },
-  {
-    range: '2026-08-03\nTo\n2026-08-09',
-    days: [
-      '***',
-      '***',
-      '229\n32\n679',
-      '459\n81\n579',
-      '568\n97\n273',
-      '380\n15\n456',
-      '240\n61\n215',
-    ],
-  },
-  {
-    range: '2026-08-10\nTo\n2026-08-16',
-    days: [
-      '124\n76\n358',
-      '569\n04\n400',
-      '135\n94\n158',
-      '345\n27\n377',
-      '366\n59\n379',
-      '***',
-      '348\n53\n689',
-    ],
-  },
-  {
-    range: '2026-08-17\nTo\n2026-08-23',
-    days: [
-      '455\n45\n249',
-      '246\n22\n778',
-      '270\n97\n250',
-      '669\n15\n500',
-      '348\n50\n578',
-      '189\n89\n667',
-      '350\n82\n778',
-    ],
-  },
-  {
-    range: '2026-08-24\nTo\n2026-08-30',
-    days: [
-      '357\n53\n120',
-      '580\n32\n255',
-      '447\n51\n245',
-      '170\n85\n177',
-      '335\n14\n130',
-      '289\n96\n457',
-      '470\n16\n123',
-    ],
-  },
-  {
-    range: '2026-08-31\nTo\n2026-09-06',
-    days: [
-      '720\n29\n340',
-      '150\n53\n120',
-      '670\n35\n230',
-      '179\n71\n100',
-      '680\n24\n130',
-      '890\n69\n450',
-      '270\n65\n140',
-    ],
-  },
-];
-
 export const GameChartScreen: React.FC<GameChartScreenProps> = ({
   markets,
   selectedChart,
   onSelectChart: setSelectedChart,
 }) => {
   const insets = useSafeAreaInsets();
+  const [remoteEntries, setRemoteEntries] = useState<MarketChartEntry[] | null>(null);
+  const [loadingChart, setLoadingChart] = useState(false);
+
+  const selectedMarketId = selectedChart?.market.id;
+
+  useEffect(() => {
+    if (!selectedMarketId) {
+      setRemoteEntries(null);
+      setLoadingChart(false);
+      return;
+    }
+    let active = true;
+    setRemoteEntries(null);
+    setLoadingChart(true);
+    fetchMarketChart(selectedMarketId)
+      .then(entries => {
+        if (active) setRemoteEntries(entries);
+      })
+      .catch(() => {
+        // Fallback to market.recentChart already present on the market object
+      })
+      .finally(() => {
+        if (active) setLoadingChart(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedMarketId]);
+
   const mainMarkets = useMemo(
     () => sortMarketsByOpenTime(markets.filter(m => m.category === 'main')),
     [markets],
   );
 
+  const mergedEntries = useMemo<MarketChartEntry[]>(() => {
+    if (!selectedChart) return [];
+    const byDate = new Map<string, MarketChartEntry>();
+    for (const item of selectedChart.market.recentChart) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
+        byDate.set(item.date, item);
+      }
+    }
+    if (remoteEntries) {
+      for (const item of remoteEntries) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
+          byDate.set(item.date, item);
+        }
+      }
+    }
+    const today = todayIsoDate();
+    if (!byDate.has(today) && parseChartLine(selectedChart.market.resultLine)) {
+      byDate.set(today, { date: today, result: selectedChart.market.resultLine });
+    }
+    return Array.from(byDate.values());
+  }, [selectedChart, remoteEntries]);
+
   if (selectedChart) {
     const isJodiMode = selectedChart.mode === 'Jodi';
-    const rows = isJodiMode ? SAMPLE_JODI_WEEKS : SAMPLE_PANEL_WEEKS;
+    const rows = buildChartWeeks(mergedEntries, isJodiMode ? 'Jodi' : 'Panel');
 
     return (
       <View style={styles.detailContainer}>
-        {/* Detail Header matching App Header Theme */}
         <View style={styles.detailHeader}>
           <TouchableOpacity
             style={styles.backCircleBtn}
@@ -249,7 +311,6 @@ export const GameChartScreen: React.FC<GameChartScreenProps> = ({
           </Text>
         </View>
 
-        {/* Mode Selector Tab Pills */}
         <View style={styles.modeTabsRow}>
           <TouchableOpacity
             activeOpacity={0.8}
@@ -269,42 +330,52 @@ export const GameChartScreen: React.FC<GameChartScreenProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Themed Grid Table */}
         <ScrollView
           showsVerticalScrollIndicator={false}
           style={styles.scrollArea}
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}>
-          <View style={styles.tableWrapper}>
-            {/* Table Header: Brand Dark Navy with White text */}
-            <View style={styles.headerRow}>
-              <View style={styles.headerDateCol}>
-                <Text style={styles.headerText}>Date</Text>
-              </View>
-              {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map(day => (
-                <View key={day} style={styles.headerDayCol}>
-                  <Text style={styles.headerText}>{day}</Text>
-                </View>
-              ))}
+          {loadingChart && rows.length === 0 ? (
+            <View style={styles.emptyState}>
+              <ActivityIndicator color={APP_COLORS.gradientStart} />
+              <Text style={styles.emptyText}>Loading chart results…</Text>
             </View>
-
-            {/* Table Rows */}
-            {rows.map(row => (
-              <View key={row.range} style={styles.dataRow}>
-                <View style={styles.dateCol}>
-                  <Text style={styles.rangeText}>{row.range}</Text>
+          ) : rows.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyText}>
+                No chart results declared yet for {selectedChart.market.name}.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.tableWrapper}>
+              <View style={styles.headerRow}>
+                <View style={styles.headerDateCol}>
+                  <Text style={styles.headerText}>Date</Text>
                 </View>
-                {row.days.map((val, idx) => (
-                  <View key={`${row.range}-${idx}`} style={styles.dayCol}>
-                    {isJodiMode ? (
-                      <JodiCell value={val} />
-                    ) : (
-                      <PanelCell value={val} />
-                    )}
+                {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map(day => (
+                  <View key={day} style={styles.headerDayCol}>
+                    <Text style={styles.headerText}>{day}</Text>
                   </View>
                 ))}
               </View>
-            ))}
-          </View>
+
+              {rows.map(row => (
+                <View key={row.range} style={styles.dataRow}>
+                  <View style={styles.dateCol}>
+                    <Text style={styles.rangeText}>{row.range}</Text>
+                  </View>
+                  {row.days.map((val, idx) => (
+                    <View key={`${row.range}-${idx}`} style={styles.dayCol}>
+                      {isJodiMode ? (
+                        <JodiCell value={val} />
+                      ) : (
+                        <PanelCell value={val} />
+                      )}
+                    </View>
+                  ))}
+                </View>
+              ))}
+            </View>
+          )}
         </ScrollView>
       </View>
     );
@@ -401,8 +472,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 12,
   },
-
-  /* Detail Header */
   detailHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -430,8 +499,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     letterSpacing: 0.3,
   },
-
-  /* Mode Switcher Tabs */
   modeTabsRow: {
     flexDirection: 'row',
     paddingHorizontal: 10,
@@ -462,8 +529,18 @@ const styles = StyleSheet.create({
     color: APP_COLORS.white,
     fontWeight: '800',
   },
-
-  /* Themed Grid Table Styles */
+  emptyState: {
+    paddingVertical: 48,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyText: {
+    color: APP_COLORS.textSecondary,
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   tableWrapper: {
     borderTopWidth: 1,
     borderLeftWidth: 1,
@@ -502,7 +579,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
   },
-
   dataRow: {
     flexDirection: 'row',
     borderBottomWidth: 1,
@@ -537,8 +613,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingHorizontal: 1,
   },
-
-  /* Panel Cell 3-part layout (Open Panna vertical, Jodi center, Close Panna vertical) */
   panelBox: {
     width: '100%',
     paddingVertical: 2,
@@ -568,8 +642,6 @@ const styles = StyleSheet.create({
   jodiSpacer: {
     flex: 1,
   },
-
-  /* Jodi-only Box */
   jodiBox: {
     width: '100%',
     alignItems: 'center',
@@ -582,7 +654,6 @@ const styles = StyleSheet.create({
     color: APP_COLORS.textPrimary,
     textAlign: 'center',
   },
-
   redText: {
     color: APP_COLORS.danger,
   },

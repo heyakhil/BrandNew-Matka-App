@@ -136,29 +136,34 @@ const BidHistoryCard: React.FC<{ bid: BidRecord }> = ({ bid }) => (
     </View>
     <View style={styles.columns}>
       <Column label="Bid Id" value={formatShortBidId(bid.id)} />
-      <Column label="Bid Date" value={bid.dateLabel} />
+      <Column
+        label="Bid Date & Time"
+        value={bid.timeLabel ? `${bid.dateLabel} • ${bid.timeLabel}` : bid.dateLabel}
+      />
     </View>
-    <Text style={styles.transactionTime}>
-      Transaction Time : {bid.timeLabel}
-    </Text>
-    <Text
-      style={[
-        styles.outcome,
-        bid.status === 'Won'
-          ? styles.won
+    {bid.status === 'Pending' ? (
+      <View style={styles.outcomeRow}>
+        <Text style={[styles.outcomeText, styles.pending]}>Best Of Luck</Text>
+        <Icon source="check-circle" size={16} color={APP_COLORS.success} />
+      </View>
+    ) : (
+      <Text
+        style={[
+          styles.outcome,
+          bid.status === 'Won'
+            ? styles.won
+            : bid.status === 'Lost'
+            ? styles.lost
+            : styles.refunded,
+        ]}
+      >
+        {bid.status === 'Won'
+          ? `Congratulation. You Won (${bid.potentialWinRupees.toFixed(2)})`
           : bid.status === 'Lost'
-          ? styles.lost
-          : styles.pending,
-      ]}
-    >
-      {bid.status === 'Won'
-        ? `Congratulations. You Won (${bid.potentialWinRupees.toFixed(1)}) 👍`
-        : bid.status === 'Lost'
-        ? 'Better luck next time 👎'
-        : bid.status === 'Refunded'
-        ? 'Stake refunded'
-        : 'Result pending'}
-    </Text>
+          ? 'Better luck next time 👎'
+          : 'Stake refunded'}
+      </Text>
+    )}
   </View>
 );
 
@@ -213,7 +218,7 @@ const styles = StyleSheet.create({
     color: APP_COLORS.textPrimary,
     fontWeight: '400',
   },
-  list: { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 16 },
+  list: { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 10 },
   empty: {
     textAlign: 'center',
     marginTop: 40,
@@ -222,61 +227,65 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: APP_COLORS.white,
-    borderRadius: 12,
+    borderRadius: 10,
     overflow: 'hidden',
-    marginBottom: 14,
+    marginBottom: 8,
     elevation: 2,
   },
   market: {
     backgroundColor: APP_COLORS.accent,
     textAlign: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    fontSize: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    fontSize: 14,
     fontWeight: '600',
     color: APP_COLORS.white,
   },
   columns: {
     flexDirection: 'row',
-    paddingVertical: 10,
+    paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: APP_COLORS.border,
   },
   column: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
   columnLabel: {
     color: APP_COLORS.textPrimary,
-    fontSize: 13,
+    fontSize: 11.5,
     fontWeight: '500',
   },
   columnValue: {
     color: APP_COLORS.textPrimary,
-    fontSize: 13,
+    fontSize: 12,
     textAlign: 'center',
-    marginTop: 4,
+    marginTop: 2,
   },
   columnValueBold: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
-  transactionTime: {
-    textAlign: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    fontSize: 13,
-    color: APP_COLORS.textPrimary,
+  outcomeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+  },
+  outcomeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   outcome: {
     textAlign: 'center',
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    fontSize: 13.5,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    fontSize: 12.5,
     fontWeight: '500',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: APP_COLORS.border,
   },
   won: { color: APP_COLORS.success },
   lost: { color: APP_COLORS.danger },
-  pending: { color: APP_COLORS.textSecondary },
+  refunded: { color: APP_COLORS.info },
+  pending: { color: APP_COLORS.danger },
   pagination: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
   pageButton: { flex: 1 },
   pageCount: {

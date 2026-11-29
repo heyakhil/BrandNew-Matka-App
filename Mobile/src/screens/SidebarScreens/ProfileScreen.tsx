@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { Avatar, Button, Card, HelperText, Text } from 'react-native-paper';
+import { Avatar, Button, Card, Text } from 'react-native-paper';
 import { FormInput } from '../../components/molecules/FormInput';
+import { notifyError, notifyWarning } from '../../services/flashMessage';
 import { APP_COLORS } from '../../theme/paperTheme';
 import type { UserProfile } from '../../types/matka';
 
@@ -19,7 +20,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [name, setName] = useState(profile.name);
   const [phone, setPhone] = useState(profile.phone);
   const [email, setEmail] = useState(profile.email);
-  const [errorText, setErrorText] = useState<string | null>(null);
 
   const initials = name
     .trim()
@@ -30,14 +30,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleSave = async (): Promise<void> => {
     if (!name.trim() || phone.trim().length < 10) {
-      setErrorText('Enter a valid name and 10-digit contact number.');
+      notifyWarning('Enter a valid name and 10-digit contact number.');
       return;
     }
     try {
       await onUpdateProfile({ name: name.trim(), phone: phone.trim(), email: email.trim() });
-      setErrorText(null);
     } catch (error) {
-      setErrorText(error instanceof Error ? error.message : 'Unable to update profile.');
+      notifyError(error instanceof Error ? error.message : 'Unable to update profile.');
     }
   };
 
@@ -64,10 +63,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <FormInput
             label="Full Name"
             value={name}
-            onChangeText={val => {
-              setName(val);
-              setErrorText(null);
-            }}
+            onChangeText={setName}
             containerStyle={styles.input}
           />
           <FormInput
@@ -75,7 +71,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             value={phone}
             onChangeText={val => {
               setPhone(val.replace(/\D/g, ''));
-              setErrorText(null);
             }}
             keyboardType="phone-pad"
             maxLength={10}
@@ -90,15 +85,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             containerStyle={styles.input}
           />
 
-          {errorText && (
-            <HelperText type="error" visible={Boolean(errorText)}>
-              {errorText}
-            </HelperText>
-          )}
-
           <Button
             mode="contained"
-            onPress={() => { void handleSave(); }}
+            onPress={() => {
+              handleSave().catch(() => {});
+            }}
             buttonColor={APP_COLORS.accent}
             textColor={APP_COLORS.onAccent}
             style={styles.saveBtn}

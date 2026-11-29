@@ -1,6 +1,6 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Icon, Modal, Portal, Surface, Text } from 'react-native-paper';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Icon, Text } from 'react-native-paper';
 import { APP_COLORS } from '../../theme/paperTheme';
 import { GradientButton } from '../atoms/GradientButton';
 
@@ -36,12 +36,20 @@ export const InfoModal: React.FC<InfoModalProps> = ({
   iconBgColor = '#FCE8EA',
   titleColor = '#B8254F',
 }) => (
-  <Portal>
-    <Modal
-      visible={visible}
-      onDismiss={onDismiss}
-      contentContainerStyle={styles.wrapper}>
-      <Surface style={styles.card} elevation={5}>
+  <Modal
+    visible={visible}
+    transparent
+    animationType="none"
+    statusBarTranslucent
+    onRequestClose={onDismiss}>
+    <View style={styles.backdrop}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close popup"
+        style={StyleSheet.absoluteFill}
+        onPress={onDismiss}
+      />
+      <View style={styles.card}>
         <View style={[styles.iconCircle, { backgroundColor: iconBgColor }]}>
           <Icon source={iconName} size={32} color={iconColor} />
         </View>
@@ -70,18 +78,23 @@ export const InfoModal: React.FC<InfoModalProps> = ({
           fontSize={16}
           style={styles.button}
         />
-      </Surface>
-    </Modal>
-  </Portal>
+      </View>
+    </View>
+  </Modal>
 );
 
 const styles = StyleSheet.create({
-  wrapper: {
-    marginHorizontal: 24,
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
   },
   card: {
     backgroundColor: APP_COLORS.white,
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 0, 0, 0.06)',
     paddingHorizontal: 22,
     paddingTop: 26,
     paddingBottom: 22,

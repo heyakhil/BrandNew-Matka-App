@@ -7,8 +7,8 @@ import type {
   UserProfile,
   WalletTransaction,
 } from '../../types/matka';
-import { PassbookScreen } from '../PassbookScreen';
 import { AddFundForm } from './AddFundForm';
+import { FundHistoryView } from './FundHistoryView';
 import { PaymentDetailsForm } from './PaymentDetailsForm';
 import { styles } from './styles';
 import { WithdrawForm, type WithdrawMethod } from './WithdrawForm';
@@ -19,12 +19,17 @@ interface FundsScreenProps {
   transactions: WalletTransaction[];
   bankDetails: BankDetails;
   subView: FundsSubView;
+  withdrawTerms?: readonly string[];
   onSubViewChange: (view: FundsSubView) => void;
   onAddFund: (amount: number) => Promise<void>;
   onWithdrawFund: (amount: number, method: WithdrawMethod) => Promise<void> | void;
   onSaveBankDetails: (details: BankDetails) => Promise<void> | void;
   onSupportPress: () => void;
+  supportPhoneDisplay?: string;
   live?: boolean;
+  withdrawEnabled?: boolean;
+  upiWithdrawEnabled?: boolean;
+  whatsappEnabled?: boolean;
 }
 
 interface FundsMenuItem {
@@ -79,12 +84,17 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
   transactions,
   bankDetails,
   subView,
+  withdrawTerms,
   onSubViewChange,
   onAddFund,
   onWithdrawFund,
   onSaveBankDetails,
   onSupportPress,
+  supportPhoneDisplay,
   live = false,
+  withdrawEnabled = true,
+  upiWithdrawEnabled = true,
+  whatsappEnabled = true,
 }) => {
   const depositTransactions = useMemo(
     () => transactions.filter(t => t.type === 'deposit'),
@@ -93,6 +103,13 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
   const withdrawTransactions = useMemo(
     () => transactions.filter(t => t.type === 'withdraw'),
     [transactions],
+  );
+  const visibleMenuItems = useMemo(
+    () =>
+      withdrawEnabled
+        ? MENU_ITEMS
+        : MENU_ITEMS.filter(item => item.destination !== 'withdraw'),
+    [withdrawEnabled],
   );
 
   switch (subView) {
@@ -108,12 +125,32 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
         />
       );
     case 'withdraw':
+      if (!withdrawEnabled) {
+        return (
+          <ScrollView
+            style={styles.container}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}>
+            {visibleMenuItems.map(({ destination, ...item }) => (
+              <MenuListItem
+                key={destination}
+                {...item}
+                onPress={() => onSubViewChange(destination)}
+              />
+            ))}
+          </ScrollView>
+        );
+      }
       return (
         <WithdrawForm
           profile={profile}
           balanceRupees={balanceRupees}
           bankDetails={bankDetails}
+          withdrawTerms={withdrawTerms}
           onSupportPress={onSupportPress}
+          supportPhoneDisplay={supportPhoneDisplay}
+          upiWithdrawEnabled={upiWithdrawEnabled}
+          whatsappEnabled={whatsappEnabled}
           onDecline={() => onSubViewChange('menu')}
           onSubmit={async (amount, method) => {
             await onWithdrawFund(amount, method);
@@ -136,14 +173,14 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
       );
     case 'depositHistory':
       return (
-        <PassbookScreen
+        <FundHistoryView
           transactions={depositTransactions}
           emptyText="No deposits found"
         />
       );
     case 'withdrawHistory':
       return (
-        <PassbookScreen
+        <FundHistoryView
           transactions={withdrawTransactions}
           emptyText="No withdrawals found"
         />
@@ -154,7 +191,7 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
           style={styles.container}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}>
-          {MENU_ITEMS.map(({ destination, ...item }) => (
+          {visibleMenuItems.map(({ destination, ...item }) => (
             <MenuListItem
               key={destination}
               {...item}
