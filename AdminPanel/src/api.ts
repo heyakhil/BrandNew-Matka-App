@@ -620,8 +620,8 @@ export async function api<T>(
 ): Promise<T> {
   try {
     const response = await fetch(`${baseUrl}${path}`, {
-      ...options,
       credentials: "include",
+      ...options,
       headers: { "Content-Type": "application/json", ...options.headers },
     });
     if (!response.ok) {

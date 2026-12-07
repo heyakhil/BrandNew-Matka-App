@@ -33,7 +33,7 @@ export function SettingsPage({ onChanged, onError }: ActionProps): ReactNode {
     let active = true;
     const loadSettings = async (): Promise<void> => {
       try {
-        const rows = await api<AdminSettings>("/settings");
+        const rows = await api<AdminSettings>("/settings", { credentials: "omit" });
         if (active) {
           setSettings(normalizeSettingsState(rows));
         }
