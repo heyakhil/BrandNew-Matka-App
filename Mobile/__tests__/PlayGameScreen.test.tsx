@@ -80,6 +80,15 @@ describe('MarketGamesScreen & PlayGameScreen video parity', () => {
     expect(texts).toContain('Half Sangam');
     expect(texts).toContain('Full Sangam');
     expect(texts).not.toContain('Odd Even');
+
+    const titleNodes = renderer.root
+      .findAllByType(require('react-native-paper').Text)
+      .filter(n => n.props.children === 'Jodi Bulk' || n.props.children === 'Jodi Family');
+    expect(titleNodes).toHaveLength(2);
+    for (const node of titleNodes) {
+      expect(node.props.variant).toBeUndefined();
+      expect(node.props.numberOfLines).toBeUndefined();
+    }
     ReactTestRenderer.act(() => renderer.unmount());
   });
 

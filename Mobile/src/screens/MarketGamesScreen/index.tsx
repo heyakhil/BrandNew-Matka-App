@@ -55,9 +55,9 @@ export const MarketGamesScreen: React.FC<MarketGamesScreenProps> = ({
                   style={[styles.accentBar, { backgroundColor: item.color }]}
                 />
                 <Text
-                  variant="labelLarge"
-                  style={styles.cardTitle}
-                  numberOfLines={2}>
+                  maxFontSizeMultiplier={1.2}
+                  textBreakStrategy="simple"
+                  style={styles.cardTitle}>
                   {item.title}
                 </Text>
               </Card.Content>

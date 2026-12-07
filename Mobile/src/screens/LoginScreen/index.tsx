@@ -17,17 +17,10 @@ interface LoginScreenProps {
   onAuthenticated: (token: string) => void;
 }
 
-const validDate = (value: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value && value <= new Date().toISOString().slice(0, 10);
-};
-
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => {
   const [step, setStep] = useState<AuthStep>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [dob, setDob] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [otp, setOtp] = useState('');
@@ -55,12 +48,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
       notifyWarning('Enter your name.');
       return;
     }
-    if (step === 'register' && !validDate(dob.trim())) {
-      notifyWarning('Enter a valid date of birth as YYYY-MM-DD.');
-      return;
-    }
-    if (['login', 'register', 'resetPassword'].includes(step) && password.length < 8) {
-      notifyWarning('Password must be at least 8 characters.');
+    if (['login', 'register', 'resetPassword'].includes(step) && password.length < 6) {
+      notifyWarning('Password must be at least 6 characters.');
       return;
     }
     if (['register', 'resetPassword'].includes(step) && password !== confirmPassword) {
@@ -75,7 +64,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
         onAuthenticated(session.token);
       } else if (step === 'register') {
         const result = await startPlayerRegistration({
-          name: name.trim(), phone: mobile, dob: dob.trim(), password, confirmPassword,
+          name: name.trim(), phone: mobile, password, confirmPassword,
         });
         setChallengeId(result.challengeId);
         setOtp('');
@@ -116,7 +105,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
     try {
       if (step === 'registerOtp') {
         const result = await startPlayerRegistration({
-          name: name.trim(), phone: phone.trim(), dob: dob.trim(), password, confirmPassword,
+          name: name.trim(), phone: phone.trim(), password, confirmPassword,
         });
         setChallengeId(result.challengeId);
       } else if (step === 'resetOtp') {
@@ -150,9 +139,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
           ) : null}
           {['login', 'register', 'resetPhone'].includes(step) ? (
             <AuthField label="Enter Mobile" value={phone} onChangeText={setPhone} keyboardType="phone-pad" textContentType="telephoneNumber" maxLength={10} />
-          ) : null}
-          {step === 'register' ? (
-            <AuthField label="Date of Birth" placeholder="YYYY-MM-DD" value={dob} onChangeText={setDob} maxLength={10} />
           ) : null}
           {['login', 'register', 'resetPassword'].includes(step) ? (
             <AuthField label={step === 'resetPassword' ? 'New Password' : 'Enter Password'} value={password} onChangeText={setPassword} secureTextEntry textContentType={step === 'login' ? 'password' : 'newPassword'} maxLength={128} />

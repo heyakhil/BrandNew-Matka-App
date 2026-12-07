@@ -1,5 +1,6 @@
 export { AppUpdatePage } from "./AppUpdatePage";
 export { BannersPage } from "./BannersPage";
+export { FaqsPage } from "./FaqsPage";
 export { DashboardPage } from "./DashboardPage";
 export { DeclareResultPage } from "./DeclareResultPage";
 export { DepositsPage } from "./DepositsPage";

@@ -83,7 +83,9 @@ export function MarketsPage({
   async function deleteMarket(market: Market): Promise<void> {
     if (
       isDeleting ||
-      !window.confirm(`Delete "${market.name}"? This action cannot be undone.`)
+      !window.confirm(
+        `Delete "${market.name}"? Pending bets will be refunded; settled results will be preserved.`
+      )
     ) {
       return;
     }

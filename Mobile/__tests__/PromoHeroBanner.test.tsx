@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, Linking } from 'react-native';
+import { ActivityIndicator, Text } from 'react-native-paper';
 import ReactTestRenderer from 'react-test-renderer';
 import { PromoHeroBanner } from '../src/components/molecules/PromoHeroBanner';
 import { notifyError } from '../src/services/flashMessage';
@@ -82,5 +83,50 @@ test('opens banner links, handles failures, and uses rates when no link or image
   } finally {
     await ReactTestRenderer.act(() => renderer?.unmount());
     jest.restoreAllMocks();
+  }
+});
+
+test('shows loader while dynamic banners are loading instead of flashing fallback banner', async () => {
+  const onRatesPress = jest.fn();
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  try {
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(
+        <PromoHeroBanner banners={[]} loading onRatesPress={onRatesPress} />,
+      );
+    });
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
+    expect(
+      renderer.root
+        .findAllByType(Text)
+        .some(node => node.props.children === 'ROYAL CLUB'),
+    ).toBe(false);
+
+    await ReactTestRenderer.act(() => {
+      renderer.root.findByProps({ accessibilityLabel: 'Loading banner' }).props.onPress();
+    });
+    expect(onRatesPress).not.toHaveBeenCalled();
+
+    await ReactTestRenderer.act(() => {
+      renderer.update(
+        <PromoHeroBanner banners={[first]} loading={false} onRatesPress={onRatesPress} />,
+      );
+    });
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(renderer.root.findByType(Image).props.source.uri).toBe(first.imageData);
+
+    await ReactTestRenderer.act(() => {
+      renderer.update(
+        <PromoHeroBanner banners={[]} loading={false} onRatesPress={onRatesPress} />,
+      );
+    });
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(
+      renderer.root
+        .findAllByType(Text)
+        .some(node => node.props.children === 'ROYAL CLUB'),
+    ).toBe(true);
+  } finally {
+    await ReactTestRenderer.act(() => renderer?.unmount());
   }
 });

@@ -193,6 +193,16 @@ export const formatWithdrawalParticulars = (
     `Withdrawal ( ${formatPassbookTimestamp(createdAt, timezone)} : ${detail} ) : ${referenceId}`
   );
 
+export const formatWithdrawalRefundParticulars = (
+  createdAt: Date,
+  detail: string,
+  referenceId: string,
+  timezone = "Asia/Kolkata"
+): string =>
+  clampParticulars(
+    `Withdrawal Refund ( ${formatPassbookTimestamp(createdAt, timezone)} : ${detail} ) : ${referenceId}`
+  );
+
 export interface LegacyParticularsContext {
   marketNames: Map<string, string>;
   marketTimezones: Map<string, string>;
@@ -231,6 +241,19 @@ export const resolveEntryParticulars = (
     }
     return clampParticulars(
       `Game ( ${ts} : Bet Placed ) : Ref ${entry.referenceId.slice(-6).toUpperCase()}`
+    );
+  }
+
+  if (entry.kind === "refund" && entry.referenceId.startsWith("WD-REFUND-")) {
+    const reqId = entry.referenceId.slice(10);
+    const req = context.withdrawalsById.get(reqId);
+    const detail = req
+      ? `${req.method.toUpperCase()} Rejected${req.adminNote ? ` : ${req.adminNote.trim()}` : ""}`
+      : "Withdrawal Rejected";
+    return formatWithdrawalRefundParticulars(
+      entry.createdAt,
+      detail,
+      reqId.slice(-6).toUpperCase()
     );
   }
 

@@ -6,8 +6,14 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { api, type Market, type ResultDay } from "../api";
-import { Button, Input, Select } from "../components/atoms";
+import {
+  api,
+  rupees,
+  type Market,
+  type ResultDay,
+  type ResultWinnerPreview,
+} from "../api";
+import { Badge, Button, Input, Select } from "../components/atoms";
 import {
   DataTable,
   Pager,
@@ -56,6 +62,10 @@ export function DeclareResultPage({
   const [side, setSide] = useState<"open" | "close">("open");
   const [panna, setPanna] = useState("");
   const [dateDays, setDateDays] = useState<ResultDay[]>(days);
+  const [winnerPreview, setWinnerPreview] =
+    useState<ResultWinnerPreview | null>(null);
+  const [showingWinners, setShowingWinners] = useState(false);
+  const [loadingWinners, setLoadingWinners] = useState(false);
 
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -65,10 +75,28 @@ export function DeclareResultPage({
   const selectedMarketId = marketId || markets[0]?._id || "";
   const selectedMarket = markets.find((market) => market._id === selectedMarketId);
   const date = dateOverride ?? selectedMarket?.sessionDate ?? todayInIndia();
+  const jodiDigit = useMemo(
+    () =>
+      /^\d{3}$/.test(panna)
+        ? String([...panna].reduce((total, digit) => total + Number(digit), 0) % 10)
+        : "",
+    [panna]
+  );
+
+  const loadDateStatus = useCallback(async (): Promise<void> => {
+    try {
+      const rows = await api<ResultDay[]>(
+        `/admin/results/history?date=${encodeURIComponent(date)}`
+      );
+      setDateDays(rows);
+    } catch {
+      setDateDays(days);
+    }
+  }, [date, days]);
 
   useEffect(() => {
     let active = true;
-    const loadDateStatus = async (): Promise<void> => {
+    const load = async (): Promise<void> => {
       try {
         const rows = await api<ResultDay[]>(
           `/admin/results/history?date=${encodeURIComponent(date)}`
@@ -78,7 +106,7 @@ export function DeclareResultPage({
         if (active) setDateDays(days);
       }
     };
-    void loadDateStatus();
+    void load();
     return () => {
       active = false;
     };
@@ -136,8 +164,34 @@ export function DeclareResultPage({
           : `Declared ${result.line}.`
       );
       setPanna("");
+      setWinnerPreview(null);
+      setShowingWinners(false);
+      await Promise.all([loadDateStatus(), loadPreviousResults()]);
     } catch (cause) {
       onError(cause);
+    }
+  }
+
+  async function showWinners(): Promise<void> {
+    if (!selectedMarketId) {
+      onError(new Error("Create a market first."));
+      return;
+    }
+    setLoadingWinners(true);
+    try {
+      const params = new URLSearchParams({
+        marketId: selectedMarketId,
+        date,
+      });
+      const preview = await api<ResultWinnerPreview>(
+        `/admin/results/winners-preview?${params.toString()}`
+      );
+      setWinnerPreview(preview);
+      setShowingWinners(true);
+    } catch (cause) {
+      onError(cause);
+    } finally {
+      setLoadingWinners(false);
     }
   }
 
@@ -161,6 +215,9 @@ export function DeclareResultPage({
           side: targetSide,
         }),
       });
+      setWinnerPreview(null);
+      setShowingWinners(false);
+      await Promise.all([loadDateStatus(), loadPreviousResults()]);
       onChanged("Result reverted.");
     } catch (cause) {
       onError(cause);
@@ -176,6 +233,9 @@ export function DeclareResultPage({
         method: "POST",
         body: JSON.stringify({ marketId: day.marketId, date: day.date }),
       });
+      setWinnerPreview(null);
+      setShowingWinners(false);
+      await Promise.all([loadDateStatus(), loadPreviousResults()]);
       onChanged("Market day cancelled.");
     } catch (cause) {
       onError(cause);
@@ -261,6 +321,8 @@ export function DeclareResultPage({
             onChange={(event) => {
               setMarketId(event.target.value);
               setDateOverride(null);
+              setWinnerPreview(null);
+              setShowingWinners(false);
             }}
           >
             {markets.map((market) => (
@@ -274,7 +336,11 @@ export function DeclareResultPage({
             type="date"
             required
             value={date}
-            onChange={(event) => setDateOverride(event.target.value)}
+            onChange={(event) => {
+              setDateOverride(event.target.value);
+              setWinnerPreview(null);
+              setShowingWinners(false);
+            }}
           />
           <Select
             label="Draw"
@@ -297,11 +363,81 @@ export function DeclareResultPage({
             value={panna}
             onChange={(event) => setPanna(event.target.value.replace(/\D/g, ""))}
           />
-          <Button type="submit" className="primary">
-            Declare result
-          </Button>
+          <Input
+            label="Jodi Digit"
+            inputMode="numeric"
+            maxLength={1}
+            value={jodiDigit}
+            readOnly
+            aria-label="Calculated Jodi Digit"
+            className="readonlyDigitInput"
+            placeholder="—"
+          />
+          <div className="resultFormActions">
+            <Button type="submit" className="primary">
+              Declare Result
+            </Button>
+            <Button
+              type="button"
+              disabled={loadingWinners}
+              onClick={() => void showWinners()}
+            >
+              {loadingWinners ? "Loading…" : "Show Winner"}
+            </Button>
+          </div>
         </form>
       </Panel>
+
+      {showingWinners && winnerPreview ? (
+        <Panel title="Winner Details">
+          <div className="winnerSummaryGrid">
+            <div className="winnerSummaryCard">
+              <span>Total Biding Amount</span>
+              <strong>{rupees(winnerPreview.totalBiddingPaise)}</strong>
+            </div>
+            <div className="winnerSummaryCard">
+              <span>Total Winning Amount</span>
+              <strong>{rupees(winnerPreview.totalWinningPaise)}</strong>
+            </div>
+          </div>
+          <DataTable
+            headers={[
+              "User Name",
+              "Market Name",
+              "Number",
+              "Amount",
+              "Winning Amount",
+              "Action",
+              "Created At",
+            ]}
+            isEmpty={winnerPreview.winners.length === 0}
+            emptyText="No winners found for this market and date."
+          >
+            {winnerPreview.winners.map((winner) => (
+              <tr key={winner._id}>
+                <td>
+                  {winner.userName}
+                  {winner.userPhone ? (
+                    <small className="cellMeta">{winner.userPhone}</small>
+                  ) : null}
+                </td>
+                <td>{winner.marketName}</td>
+                <td>{winner.numberLabel ?? "—"}</td>
+                <td>{rupees(winner.amountPaise ?? 0)}</td>
+                <td className="positive">{rupees(winner.winningPaise)}</td>
+                <td>
+                  <Badge>Won</Badge>
+                </td>
+                <td>
+                  {winner.createdAt
+                    ? new Date(winner.createdAt).toLocaleString("en-IN")
+                    : winner.date}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        </Panel>
+      ) : null}
 
       <Panel title="Previous Results">
         <form

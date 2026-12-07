@@ -21,6 +21,7 @@ import {
   DashboardPage,
   DeclareResultPage,
   DepositsPage,
+  FaqsPage,
   LoginPage,
   MarketChartPage,
   MarketDataPage,
@@ -308,6 +309,8 @@ export function App({ createSnackbar }: SnackbarInjectedProps): ReactNode {
         );
       case "banners":
         return <BannersPage onChanged={changed} onError={failed} />;
+      case "faqs":
+        return <FaqsPage onChanged={changed} onError={failed} />;
       case "notifications":
         return <NotificationsPage onChanged={changed} onError={failed} />;
       case "appUpdate":

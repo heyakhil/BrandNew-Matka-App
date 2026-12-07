@@ -12,7 +12,6 @@ interface ChallengeRow extends RowDataPacket {
   id: string;
   phone: string;
   name: string;
-  dob: string;
   password_hash: string;
   code_hash: string;
   expires_at: Date;
@@ -43,13 +42,13 @@ export async function startRegistration(input: Registration, sendOtp: SendOtp = 
         throw new ApiError(429, "Wait a minute before requesting another code.");
       if (rows[0]) {
         await session.connection.execute(
-          "UPDATE registration_challenges SET id = ?, name = ?, dob = ?, password_hash = ?, code_hash = ?, expires_at = ?, last_sent_at = ?, attempts = 0 WHERE phone = ?",
-          [id, input.name, input.dob, passwordHash, otpHash(id, otp).toString("hex"), expiresAt, now, input.phone]
+          "UPDATE registration_challenges SET id = ?, name = ?, password_hash = ?, code_hash = ?, expires_at = ?, last_sent_at = ?, attempts = 0 WHERE phone = ?",
+          [id, input.name, passwordHash, otpHash(id, otp).toString("hex"), expiresAt, now, input.phone]
         );
       } else {
         await session.connection.execute(
-          "INSERT INTO registration_challenges (id, phone, name, dob, password_hash, code_hash, expires_at, last_sent_at, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
-          [id, input.phone, input.name, input.dob, passwordHash, otpHash(id, otp).toString("hex"), expiresAt, now]
+          "INSERT INTO registration_challenges (id, phone, name, password_hash, code_hash, expires_at, last_sent_at, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+          [id, input.phone, input.name, passwordHash, otpHash(id, otp).toString("hex"), expiresAt, now]
         );
       }
     });
@@ -83,7 +82,7 @@ export async function verifyRegistration(challengeId: string, otp: string): Prom
     }
     const user: User = {
       _id: new ObjectId(), name: challenge.name, phone: challenge.phone,
-      dob: challenge.dob, referralCode: randomBytes(8).toString("hex").toUpperCase(),
+      referralCode: randomBytes(8).toString("hex").toUpperCase(),
       passwordHash: challenge.password_hash, passwordVersion: 0,
       role: "player", disabled: false, balancePaise: 0, createdAt: new Date(),
     };

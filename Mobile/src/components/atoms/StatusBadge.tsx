@@ -18,7 +18,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
   const { label, color } = STATUS_CONFIG[status];
 
   return (
-    <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.text, { color }]}>
+    <Text
+      maxFontSizeMultiplier={1.15}
+      textBreakStrategy="simple"
+      style={[styles.text, { color }]}>
       {label}
     </Text>
   );
@@ -26,7 +29,9 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
 
 const styles = StyleSheet.create({
   text: {
-    fontSize: 11,
+    width: '100%',
+    textAlign: 'center',
+    fontSize: 10.5,
     lineHeight: 14,
     fontWeight: '700',
   },

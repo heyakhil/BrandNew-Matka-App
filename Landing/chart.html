@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Market Chart - Royal Club Pro</title>
+    <link rel="icon" type="image/png" href="assets/favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css?v=20261206-2" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container navbar">
+        <a class="brand" href="index.html" aria-label="Return to Royal Club Pro">
+          <img src="assets/logo.png" alt="Royal Club Pro" />
+          <span class="brand-name">Royal Club Pro</span>
+        </a>
+        <a class="button header-download" href="index.html">Back to Markets</a>
+      </div>
+    </header>
+
+    <main class="chart-page">
+      <section class="section">
+        <div class="container chart-page-card">
+          <div class="chart-page-heading">
+            <span>Royal Club Pro</span>
+            <h1 id="chart-page-title">Market Chart</h1>
+            <p>Results published from the Royal Club Pro game server.</p>
+          </div>
+          <p class="data-status" id="chart-status" role="status">Loading chart...</p>
+          <div class="chart-page-table-wrap">
+            <table class="chart-table" id="chart-table" hidden>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Mon</th>
+                  <th scope="col">Tue</th>
+                  <th scope="col">Wed</th>
+                  <th scope="col">Thu</th>
+                  <th scope="col">Fri</th>
+                  <th scope="col">Sat</th>
+                  <th scope="col">Sun</th>
+                </tr>
+              </thead>
+              <tbody id="chart-table-body"></tbody>
+            </table>
+          </div>
+          <button class="refresh-button" id="chart-refresh" type="button">
+            Refresh Chart
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <p>Copyright &copy; <span id="current-year"></span> Royal Club Pro. All Rights Reserved</p>
+      </div>
+    </footer>
+
+    <script src="config.js?v=20261206-2"></script>
+    <script src="chart.js?v=20261206-2"></script>
+  </body>
+</html>

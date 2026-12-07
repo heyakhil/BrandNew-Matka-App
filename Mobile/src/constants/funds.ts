@@ -13,6 +13,54 @@ export const MIN_DEPOSIT_RUPEES = 100;
 export const MIN_WITHDRAW_RUPEES = 500;
 export const MAX_WITHDRAW_RUPEES = 50000;
 
+export interface FundLimits {
+  minDepositRupees: number;
+  minWithdrawRupees: number;
+  maxWithdrawRupees: number;
+}
+
+export const DEFAULT_FUND_LIMITS: FundLimits = {
+  minDepositRupees: MIN_DEPOSIT_RUPEES,
+  minWithdrawRupees: MIN_WITHDRAW_RUPEES,
+  maxWithdrawRupees: MAX_WITHDRAW_RUPEES,
+};
+
+function paiseToPositiveRupees(
+  paise: number | undefined,
+  fallback: number,
+): number {
+  if (typeof paise !== 'number' || !Number.isFinite(paise) || paise <= 0) {
+    return fallback;
+  }
+  return Math.max(1, Math.round(paise / 100));
+}
+
+export function resolveFundLimits(
+  settings?: {
+    minDepositPaise?: number;
+    minWithdrawalPaise?: number;
+    maxWithdrawalPaise?: number;
+  } | null,
+): FundLimits {
+  const minDepositRupees = paiseToPositiveRupees(
+    settings?.minDepositPaise,
+    MIN_DEPOSIT_RUPEES,
+  );
+  const minWithdrawRupees = paiseToPositiveRupees(
+    settings?.minWithdrawalPaise,
+    MIN_WITHDRAW_RUPEES,
+  );
+  const maxWithdrawRupees = Math.max(
+    minWithdrawRupees,
+    paiseToPositiveRupees(settings?.maxWithdrawalPaise, MAX_WITHDRAW_RUPEES),
+  );
+  return {
+    minDepositRupees,
+    minWithdrawRupees,
+    maxWithdrawRupees,
+  };
+}
+
 export const DEFAULT_NOTICE_TICKER =
   'LIMIT : Minimum Bid ₹10 • Maximum Bid ₹10000 • RoyalClubMatka never asks for your OTP';
 

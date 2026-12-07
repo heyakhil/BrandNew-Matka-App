@@ -85,9 +85,61 @@ test('shows a server error when the API is reachable', async () => {
     json: async () => ({ error: 'SMS verification is not configured.' }),
   }) as typeof fetch;
   await expect(startPlayerRegistration({
-    name: 'Test Player', phone: '9876543210', dob: '1995-04-12',
+    name: 'Test Player', phone: '9876543210',
     password: 'password-123', confirmPassword: 'password-123',
   })).rejects.toThrow('SMS verification is not configured.');
+});
+
+test('maps held withdrawal wallet entries with live withdrawal status without duplicating rows', async () => {
+  const createdAt = '2026-11-30T07:00:00.000Z';
+  globalThis.fetch = jest.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    const payload: unknown = url.endsWith('/me/passbook')
+      ? [
+          {
+            _id: 'entry-1',
+            amountPaise: -50000,
+            balanceAfterPaise: 50000,
+            kind: 'adjustment',
+            referenceId: 'WD-wd123',
+            particulars: 'Withdrawal ( 2026-11-30 12:30:00 : UPI Pending ) : WD123',
+            createdAt,
+          },
+        ]
+      : url.endsWith('/me/withdrawals')
+      ? [
+          {
+            _id: 'wd123',
+            amountPaise: 50000,
+            method: 'upi',
+            status: 'pending',
+            createdAt,
+          },
+        ]
+      : url.endsWith('/me')
+      ? { name: 'Player', phone: '9876543210', balancePaise: 50000 }
+      : url.endsWith('/settings')
+      ? {}
+      : [];
+    return Promise.resolve({
+      status: 200,
+      ok: true,
+      json: () => Promise.resolve(payload),
+    } as Response);
+  }) as typeof fetch;
+
+  const account = await loadAccount('token');
+  expect(account.balanceRupees).toBe(500);
+  const withdrawTxs = account.transactions.filter(t => t.type === 'withdraw');
+  expect(withdrawTxs).toHaveLength(1);
+  expect(withdrawTxs[0]).toMatchObject({
+    status: 'Pending',
+    amountRupees: 500,
+    transactionId: 'wd123',
+    mode: 'Upi',
+    beforeBalance: 1000,
+    afterBalance: 500,
+  });
 });
 
 test('automatically refreshes expired access token on 401 and retries once concurrently', async () => {
@@ -174,4 +226,53 @@ test('clears session and triggers onSessionExpired when refresh token is rejecte
   expect(onSessionExpired).toHaveBeenCalledTimes(1);
   expect(await getAuthToken()).toBeNull();
   expect(await getRefreshToken()).toBeNull();
+});
+
+test('preserves bet marketName for inactive markets and maps admin deposit/withdrawal limits', async () => {
+  globalThis.fetch = jest.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    const payload: unknown = url.endsWith('/me/bets')
+      ? [
+          {
+            _id: 'bet-1',
+            marketId: 'archived-market-id',
+            marketName: 'MAIN BAZAR',
+            date: '2026-11-28',
+            request: { game: 'tp', side: 'close', panna: '999', stakePaise: 1000 },
+            createdAt: '2026-11-28T18:23:00.000Z',
+            slips: [
+              {
+                slip: { type: 'panna', side: 'close', panna: '999' },
+                status: 'refunded',
+                stakePaise: 1000,
+                winningPaise: 0,
+                lockedRate: { numerator: 700, denominator: 1 },
+              },
+            ],
+          },
+        ]
+      : url.endsWith('/me')
+      ? { name: 'Player', phone: '9876543210', balancePaise: 50000 }
+      : url.endsWith('/settings')
+      ? {
+          minDepositPaise: 30000,
+          minWithdrawalPaise: 25000,
+          maxWithdrawalPaise: 1000000,
+        }
+      : [];
+    return Promise.resolve({
+      status: 200,
+      ok: true,
+      json: () => Promise.resolve(payload),
+    } as Response);
+  }) as typeof fetch;
+
+  const account = await loadAccount('token');
+  expect(account.bids).toHaveLength(1);
+  expect(account.bids[0].marketName).toBe('MAIN BAZAR');
+  expect(account.limits).toEqual({
+    minDepositRupees: 300,
+    minWithdrawRupees: 250,
+    maxWithdrawRupees: 10000,
+  });
 });

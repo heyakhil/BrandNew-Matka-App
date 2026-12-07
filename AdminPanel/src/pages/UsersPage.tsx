@@ -290,7 +290,6 @@ export function UsersPage({
                   </td>
                   <td>
                     {user.phone ?? "—"}
-                    {user.dob ? <small className="cellMeta">DOB: {user.dob}</small> : null}
                   </td>
                   <td>{rupees(user.balancePaise)}</td>
                   <td>{rupees(user.totalGameAmountPaise ?? 0)}</td>

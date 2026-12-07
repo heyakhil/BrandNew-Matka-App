@@ -15,6 +15,7 @@ import { styles } from './styles';
 interface HomeScreenProps {
   markets: MarketItem[];
   banners?: readonly PromoBanner[];
+  bannersLoading?: boolean;
   noticeMessage?: string;
   onPlaceBet: (market: MarketItem) => void;
   onOpenChart: (market: MarketItem) => void;
@@ -34,6 +35,7 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   markets,
   banners,
+  bannersLoading = false,
   noticeMessage,
   onPlaceBet,
   onOpenChart,
@@ -58,7 +60,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   return (
     <View style={styles.container}>
       <NoticeTicker message={noticeMessage?.trim() || DEFAULT_NOTICE_TICKER} />
-      <PromoHeroBanner banners={banners} onRatesPress={onOpenRates} />
+      <PromoHeroBanner
+        banners={banners}
+        loading={bannersLoading}
+        onRatesPress={onOpenRates}
+      />
       <QuickActionGrid
         onAddFunds={onAddFunds}
         onWithdraw={onWithdraw}

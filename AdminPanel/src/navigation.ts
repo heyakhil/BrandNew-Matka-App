@@ -17,6 +17,7 @@ export type Tab =
   | "withdrawalRequests"
   | "withdrawals"
   | "banners"
+  | "faqs"
   | "notifications"
   | "appUpdate"
   | "settings"
@@ -101,6 +102,11 @@ export const navGroups: NavGroup[] = [
       {
         id: "banners",
         label: "Sliders & Banners",
+        anyPermissions: ["banners", "content"],
+      },
+      {
+        id: "faqs",
+        label: "Landing FAQs",
         anyPermissions: ["banners", "content"],
       },
       {

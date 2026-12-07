@@ -20,6 +20,9 @@ interface FundsScreenProps {
   bankDetails: BankDetails;
   subView: FundsSubView;
   withdrawTerms?: readonly string[];
+  minDepositRupees?: number;
+  minWithdrawRupees?: number;
+  maxWithdrawRupees?: number;
   onSubViewChange: (view: FundsSubView) => void;
   onAddFund: (amount: number) => Promise<void>;
   onWithdrawFund: (amount: number, method: WithdrawMethod) => Promise<void> | void;
@@ -85,6 +88,9 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
   bankDetails,
   subView,
   withdrawTerms,
+  minDepositRupees,
+  minWithdrawRupees,
+  maxWithdrawRupees,
   onSubViewChange,
   onAddFund,
   onWithdrawFund,
@@ -118,6 +124,7 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
         <AddFundForm
           profile={profile}
           balanceRupees={balanceRupees}
+          minDepositRupees={minDepositRupees}
           onSubmit={async amount => {
             await onAddFund(amount);
             if (!live) onSubViewChange('menu');
@@ -147,6 +154,8 @@ export const FundsScreen: React.FC<FundsScreenProps> = ({
           balanceRupees={balanceRupees}
           bankDetails={bankDetails}
           withdrawTerms={withdrawTerms}
+          minWithdrawRupees={minWithdrawRupees}
+          maxWithdrawRupees={maxWithdrawRupees}
           onSupportPress={onSupportPress}
           supportPhoneDisplay={supportPhoneDisplay}
           upiWithdrawEnabled={upiWithdrawEnabled}

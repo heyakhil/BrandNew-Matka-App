@@ -178,17 +178,13 @@ export function UserProfileView({
               <strong>{user.email ?? "—"}</strong>
             </div>
             <div>
-              <span>Date of Birth</span>
-              <strong>{user.dob ?? "—"}</strong>
-            </div>
-            <div>
               <span>Registered On</span>
               <strong>{new Date(user.createdAt).toLocaleString("en-IN")}</strong>
             </div>
           </div>
         </Panel>
 
-        <Panel title="Payment Information (Masked)">
+        <Panel title="Payment Information">
           <div className="infoList">
             <div>
               <span>Account Holder</span>

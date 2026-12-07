@@ -1,4 +1,5 @@
 import type { BetRequest, Slip } from '../../../packages/matka-rules/src/index';
+import { type FundLimits, resolveFundLimits } from '../constants/funds';
 import { MARKET_GAME_OPTIONS } from '../data/mockData';
 import type { PromoBanner } from '../types/banner';
 import type {
@@ -29,7 +30,6 @@ interface PlayerRegistration {
   phone: string;
   password: string;
   confirmPassword: string;
-  dob: string;
 }
 interface MarketResponse {
   id: string;
@@ -53,6 +53,7 @@ interface MarketResponse {
 interface BetResponse {
   _id: string;
   marketId: string;
+  marketName?: string;
   date: string;
   request: BetRequest;
   createdAt: string;
@@ -384,6 +385,7 @@ export interface AppSettingsResponse {
   withdrawTerms?: string;
   noticeTickerText?: string;
   noticeBoardHtml?: string;
+  minDepositPaise?: number;
   minWithdrawalPaise?: number;
   maxWithdrawalPaise?: number;
   withdrawEnabled?: boolean;
@@ -396,6 +398,14 @@ export interface AppSettingsResponse {
 export async function fetchAppSettings(): Promise<AppSettingsResponse> {
   try {
     return await request<AppSettingsResponse>('/settings');
+  } catch (error) {
+    throw requestError(error);
+  }
+}
+
+export async function fetchBanners(): Promise<PromoBanner[]> {
+  try {
+    return await request<PromoBanner[]>('/banners');
   } catch (error) {
     throw requestError(error);
   }
@@ -428,6 +438,7 @@ export async function loadAccount(
     telegramEnabled: boolean;
     maintenanceMode: boolean;
   };
+  limits?: FundLimits;
 }> {
   try {
     const [marketRows, betRows, entries, withdrawalRows, user, settings, banners] = await Promise.all([
@@ -478,7 +489,7 @@ export async function loadAccount(
       bet.slips.map((priced, index) => ({
         id: `${bet._id}-${index}`,
         marketId: bet.marketId,
-        marketName: nameById.get(bet.marketId) ?? 'Market',
+        marketName: bet.marketName?.trim() || nameById.get(bet.marketId) || 'Market',
         gameCode: codeByGame[bet.request.game],
         gameName:
           MARKET_GAME_OPTIONS.find(
@@ -508,6 +519,10 @@ export async function loadAccount(
             : 'Pending',
       })),
     );
+    const withdrawalById = new Map(
+      withdrawalRows.map(item => [item._id, item]),
+    );
+    const wdEntryIds = new Set<string>();
     const entryTransactions: Array<WalletTransaction & { sortTime: number }> = entries.map(entry => {
       const txType: WalletTransaction['type'] =
         entry.kind === 'bet'
@@ -517,6 +532,18 @@ export async function loadAccount(
           : entry.amountPaise < 0
           ? 'withdraw'
           : 'deposit';
+      const wdId =
+        entry.referenceId?.startsWith('WD-') && !entry.referenceId.startsWith('WD-REFUND-')
+          ? entry.referenceId.slice(3)
+          : undefined;
+      if (wdId) wdEntryIds.add(wdId);
+      const matchedWithdrawal = wdId ? withdrawalById.get(wdId) : undefined;
+      const status: WalletTransaction['status'] =
+        matchedWithdrawal?.status === 'pending'
+          ? 'Pending'
+          : matchedWithdrawal?.status === 'rejected'
+          ? 'Rejected'
+          : 'Completed';
       return {
         id: entry._id,
         type: txType,
@@ -524,16 +551,20 @@ export async function loadAccount(
         amountRupees: Math.abs(entry.amountPaise) / 100,
         beforeBalance: (entry.balanceAfterPaise - entry.amountPaise) / 100,
         afterBalance: entry.balanceAfterPaise / 100,
-        status: 'Completed',
+        status,
         timestamp: new Date(entry.createdAt).toLocaleString('en-IN'),
-        transactionId: entry.referenceId?.trim() || entry._id,
-        mode: inferTransactionMode(entry.particulars, txType),
+        transactionId: matchedWithdrawal?._id || entry.referenceId?.trim() || entry._id,
+        mode: matchedWithdrawal
+          ? matchedWithdrawal.method === 'upi'
+            ? 'Upi'
+            : 'Bank'
+          : inferTransactionMode(entry.particulars, txType),
         sortTime: new Date(entry.createdAt).getTime(),
       };
     });
     const pendingOrRejectedWithdrawals: Array<WalletTransaction & { sortTime: number }> =
       withdrawalRows
-        .filter(item => item.status !== 'approved')
+        .filter(item => item.status !== 'approved' && !wdEntryIds.has(item._id))
         .map(item => ({
           id: `wd-${item._id}`,
           type: 'withdraw',
@@ -590,6 +621,7 @@ export async function loadAccount(
         telegramEnabled: settings?.telegramEnabled !== false,
         maintenanceMode: Boolean(settings?.maintenanceMode),
       },
+      limits: resolveFundLimits(settings),
     };
   } catch (error) {
     throw error;
@@ -624,12 +656,20 @@ export async function submitWithdrawalRequest(
   token: string,
   amountRupees: number,
   method: 'bank' | 'upi',
-): Promise<void> {
+): Promise<{ balancePaise?: number }> {
   try {
-    await request<WithdrawalRequestResponse>('/me/withdrawals', token, {
+    const created = await request<
+      WithdrawalRequestResponse & { balancePaise?: number }
+    >('/me/withdrawals', token, {
       amountRupees,
       method,
     });
+    return {
+      balancePaise:
+        typeof created?.balancePaise === 'number'
+          ? created.balancePaise
+          : undefined,
+    };
   } catch (error) {
     throw requestError(error);
   }

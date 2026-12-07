@@ -65,16 +65,15 @@ describe('player authentication', () => {
     jest.mocked(verifyPlayerRegistration).mockResolvedValue({ token: 'new-token', user: { name: 'A', phone: '9876543210', balancePaise: 0 } });
     await pressLink('Sign-Up');
     expect(renderer.root.findAllByType(AuthField).map(field => field.props.label)).toEqual([
-      'Enter Name', 'Enter Mobile', 'Date of Birth', 'Enter Password', 'Confirm Password',
+      'Enter Name', 'Enter Mobile', 'Enter Password', 'Confirm Password',
     ]);
     await fill('Enter Name', 'Akhil');
     await fill('Enter Mobile', '9876543210');
-    await fill('Date of Birth', '1995-04-12');
     await fill('Enter Password', 'password-123');
     await fill('Confirm Password', 'password-123');
     await submit();
     expect(startPlayerRegistration).toHaveBeenCalledWith({
-      name: 'Akhil', phone: '9876543210', dob: '1995-04-12',
+      name: 'Akhil', phone: '9876543210',
       password: 'password-123', confirmPassword: 'password-123',
     });
     await fill('Enter 4-digit OTP', '1234');

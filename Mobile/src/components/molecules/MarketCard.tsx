@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     backgroundColor: APP_COLORS.secondary,
     borderRadius: 8,
     padding: 6,
-    paddingHorizontal: 15,
+    paddingHorizontal: 12,
     marginBottom: 8,
     elevation: 3,
     shadowColor: APP_COLORS.dark,
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   play: {
-    width: 96,
+    width: 104,
     alignItems: 'center',
     gap: 2,
   },

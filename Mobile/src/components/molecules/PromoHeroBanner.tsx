@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, Linking, Pressable, StyleSheet, View } from 'react-native';
-import { Icon, Text } from 'react-native-paper';
+import { ActivityIndicator, Icon, Text } from 'react-native-paper';
 import { notifyError } from '../../services/flashMessage';
 import { APP_COLORS } from '../../theme/paperTheme';
 import type { PromoBanner } from '../../types/banner';
 
 interface PromoHeroBannerProps {
   banners?: readonly PromoBanner[];
+  loading?: boolean;
   onRatesPress: () => void;
 }
 
@@ -14,6 +15,7 @@ const EMPTY_BANNERS: readonly PromoBanner[] = [];
 
 export const PromoHeroBanner: React.FC<PromoHeroBannerProps> = ({
   banners = EMPTY_BANNERS,
+  loading = false,
   onRatesPress,
 }) => {
   const publishedBanners = useMemo(
@@ -24,6 +26,7 @@ export const PromoHeroBanner: React.FC<PromoHeroBannerProps> = ({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const banner = publishedBanners[index] ?? publishedBanners[0];
   const showImage = banner && banner.imageData !== failedImage;
+  const showLoader = loading && publishedBanners.length === 0;
 
   useEffect(() => {
     setIndex(0);
@@ -39,6 +42,7 @@ export const PromoHeroBanner: React.FC<PromoHeroBannerProps> = ({
   }, [publishedBanners]);
 
   const openBanner = async (): Promise<void> => {
+    if (showLoader) return;
     const url = banner?.linkUrl?.trim();
     if (!showImage || !url || !/^https?:\/\//i.test(url)) {
       onRatesPress();
@@ -54,11 +58,20 @@ export const PromoHeroBanner: React.FC<PromoHeroBannerProps> = ({
   return (
     <View>
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={showImage ? banner.title : 'View win rates'}
+        accessibilityRole={showLoader ? 'progressbar' : 'button'}
+        accessibilityLabel={
+          showLoader
+            ? 'Loading banner'
+            : showImage
+            ? banner.title
+            : 'View win rates'
+        }
+        disabled={showLoader}
         onPress={() => void openBanner()}
         style={showImage ? styles.imageBanner : styles.banner}>
-        {showImage ? (
+        {showLoader ? (
+          <ActivityIndicator size="small" color={APP_COLORS.accent} />
+        ) : showImage ? (
           <Image
             source={{ uri: banner.imageData }}
             resizeMode="contain"

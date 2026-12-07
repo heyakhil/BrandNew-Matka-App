@@ -113,7 +113,6 @@ const passwordConfirmation = z.object({
 export const playerRegisterSchema = passwordConfirmation.safeExtend({
   name: z.string().trim().min(2).max(80),
   phone: z.string().regex(/^\d{10}$/, "Enter a 10-digit mobile number."),
-  dob: dateSchema.refine(value => value <= new Date().toISOString().slice(0, 10), "Date of birth cannot be in the future."),
 });
 
 export const registrationVerifySchema = z.object({

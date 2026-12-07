@@ -28,9 +28,12 @@ import {
   type SupportLinks,
 } from './src/constants/support';
 import {
+  DEFAULT_FUND_LIMITS,
   DEFAULT_NOTICE_TICKER,
   WITHDRAW_TERMS,
   parseWithdrawTerms,
+  resolveFundLimits,
+  type FundLimits,
 } from './src/constants/funds';
 import { INITIAL_MARKETS, INITIAL_TRANSACTIONS } from './src/data/mockData';
 import { BidHistoryScreen } from './src/screens/BidHistoryScreen';
@@ -76,6 +79,7 @@ import {
 import {
   createPay0Payment,
   fetchAppSettings,
+  fetchBanners,
   getPay0PaymentStatus,
   loadAccount,
   refreshAccessToken,
@@ -154,12 +158,16 @@ export function AppShell({
   onTokenChange,
   features: externalFeatures,
   onFeaturesChange,
+  fundLimits: externalFundLimits,
+  onFundLimitsChange,
 }: {
   session?: MobileSession | null;
   onLogout?: () => void;
   onTokenChange?: (token: string) => void;
   features?: AppFeatureFlags;
   onFeaturesChange?: (next: AppFeatureFlags) => void;
+  fundLimits?: FundLimits;
+  onFundLimitsChange?: (next: FundLimits) => void;
 }): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const live = session !== null;
@@ -186,6 +194,7 @@ export function AppShell({
   );
   const [bids, setBids] = useState<BidRecord[]>([]);
   const [banners, setBanners] = useState<PromoBanner[]>([]);
+  const [bannersLoading, setBannersLoading] = useState<boolean>(live);
   const [transactions, setTransactions] =
     useState<WalletTransaction[]>(live ? [] : INITIAL_TRANSACTIONS);
   const [bankDetails, setBankDetails] = useState<BankDetails>({
@@ -216,6 +225,8 @@ export function AppShell({
   const [withdrawTerms, setWithdrawTerms] = useState<string[]>(WITHDRAW_TERMS);
   const [localFeatures, setLocalFeatures] = useState<AppFeatureFlags>(DEFAULT_FEATURES);
   const features = externalFeatures ?? localFeatures;
+  const [localFundLimits, setLocalFundLimits] = useState<FundLimits>(DEFAULT_FUND_LIMITS);
+  const fundLimits = externalFundLimits ?? localFundLimits;
 
   const applyFeatureFlags = useCallback(
     (next: AppFeatureFlags): void => {
@@ -223,6 +234,14 @@ export function AppShell({
       onFeaturesChange?.(next);
     },
     [onFeaturesChange],
+  );
+
+  const applyFundLimits = useCallback(
+    (next: FundLimits): void => {
+      setLocalFundLimits(next);
+      onFundLimitsChange?.(next);
+    },
+    [onFundLimitsChange],
   );
 
   useEffect(() => {
@@ -290,6 +309,9 @@ export function AppShell({
       if (account.features) {
         applyFeatureFlags(account.features);
       }
+      if (account.limits) {
+        applyFundLimits(account.limits);
+      }
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to refresh account.');
       if (
@@ -303,8 +325,30 @@ export function AppShell({
       ) {
         onLogout?.();
       }
+    } finally {
+      setBannersLoading(false);
     }
-  }, [session, onLogout, applyFeatureFlags]);
+  }, [session, onLogout, applyFeatureFlags, applyFundLimits]);
+
+  useEffect(() => {
+    if (!live) return;
+    let active = true;
+    const loadInitialBanners = async (): Promise<void> => {
+      try {
+        const rows = await fetchBanners();
+        if (active) {
+          setBanners(rows);
+          setBannersLoading(false);
+        }
+      } catch {
+        // Wait for refreshAccount to finish or clear loading state.
+      }
+    };
+    void loadInitialBanners();
+    return () => {
+      active = false;
+    };
+  }, [live]);
 
   useEffect(() => { void refreshAccount(); }, [refreshAccount]);
 
@@ -317,41 +361,37 @@ export function AppShell({
     }
   }, [live, markets, clockTick, refreshAccount]);
 
-  useEffect(() => {
-    let active = true;
-    const syncSupportLinks = async (): Promise<void> => {
-      try {
-        const settings = await fetchAppSettings();
-        if (active) {
-          setSupportLinks(
-            resolveSupportLinks(settings.whatsappNumber, settings.telegramLink),
-          );
-          if (settings.noticeTickerText?.trim()) {
-            setNoticeTickerText(settings.noticeTickerText.trim());
-          }
-          if (settings.noticeBoardHtml?.trim()) {
-            setNoticeBoardHtml(settings.noticeBoardHtml.trim());
-          }
-          if (settings.withdrawTerms?.trim()) {
-            setWithdrawTerms(parseWithdrawTerms(settings.withdrawTerms));
-          }
-          applyFeatureFlags({
-            withdrawEnabled: settings.withdrawEnabled !== false,
-            upiWithdrawEnabled: settings.upiWithdrawEnabled !== false,
-            whatsappEnabled: settings.whatsappEnabled !== false,
-            telegramEnabled: settings.telegramEnabled !== false,
-            maintenanceMode: Boolean(settings.maintenanceMode),
-          });
-        }
-      } catch {
-        // Keep default support links when offline or unreachable.
+  const syncAppSettings = useCallback(async (): Promise<void> => {
+    try {
+      const settings = await fetchAppSettings();
+      setSupportLinks(
+        resolveSupportLinks(settings.whatsappNumber, settings.telegramLink),
+      );
+      if (settings.noticeTickerText?.trim()) {
+        setNoticeTickerText(settings.noticeTickerText.trim());
       }
-    };
-    void syncSupportLinks();
-    return () => {
-      active = false;
-    };
-  }, [applyFeatureFlags]);
+      if (settings.noticeBoardHtml?.trim()) {
+        setNoticeBoardHtml(settings.noticeBoardHtml.trim());
+      }
+      if (settings.withdrawTerms?.trim()) {
+        setWithdrawTerms(parseWithdrawTerms(settings.withdrawTerms));
+      }
+      applyFeatureFlags({
+        withdrawEnabled: settings.withdrawEnabled !== false,
+        upiWithdrawEnabled: settings.upiWithdrawEnabled !== false,
+        whatsappEnabled: settings.whatsappEnabled !== false,
+        telegramEnabled: settings.telegramEnabled !== false,
+        maintenanceMode: Boolean(settings.maintenanceMode),
+      });
+      applyFundLimits(resolveFundLimits(settings));
+    } catch {
+      // Keep default support links and limits when offline or unreachable.
+    }
+  }, [applyFeatureFlags, applyFundLimits]);
+
+  useEffect(() => {
+    void syncAppSettings();
+  }, [syncAppSettings]);
 
   const reconcilePayment = useCallback(
     async (orderId: string, showError: boolean = false): Promise<void> => {
@@ -507,6 +547,13 @@ export function AppShell({
     setBidsSubView('menu');
   };
 
+  const handleFundsSubViewChange = (nextView: FundsSubView): void => {
+    setFundsSubView(nextView);
+    if (live && (nextView === 'addFund' || nextView === 'withdraw')) {
+      void syncAppSettings();
+    }
+  };
+
   const openFunds = (view: FundsSubView): void => {
     if (view === 'withdraw' && !features.withdrawEnabled) {
       notifyWarning('Withdrawals are currently disabled.');
@@ -515,6 +562,9 @@ export function AppShell({
     resetNavigation();
     setFundsSubView(view);
     setActiveTab('wallet');
+    if (live && (view === 'addFund' || view === 'withdraw' || view === 'menu')) {
+      void syncAppSettings();
+    }
   };
 
   const openUrl = async (url: string, fallbackUrl: string | null, errorMessage: string): Promise<void> => {
@@ -676,7 +726,10 @@ export function AppShell({
   ): Promise<void> => {
     if (live) {
       if (!session) throw new Error('Please log in before requesting a withdrawal.');
-      await submitWithdrawalRequest(session.token, amount, method);
+      const result = await submitWithdrawalRequest(session.token, amount, method);
+      if (typeof result.balancePaise === 'number') {
+        setBalanceRupees(result.balancePaise / 100);
+      }
       await refreshAccount();
       notifySuccess(`Withdrawal request of ${formatRupees(amount)} sent to admin.`);
       return;
@@ -818,6 +871,7 @@ export function AppShell({
           <HomeScreen
             markets={effectiveMarkets}
             banners={banners}
+            bannersLoading={bannersLoading}
             noticeMessage={noticeTickerText}
             onPlaceBet={market => setSelectedMarket(market)}
             onOpenChart={market => setChartMarket(market)}
@@ -853,7 +907,10 @@ export function AppShell({
             bankDetails={bankDetails}
             subView={fundsSubView}
             withdrawTerms={withdrawTerms}
-            onSubViewChange={setFundsSubView}
+            minDepositRupees={fundLimits.minDepositRupees}
+            minWithdrawRupees={fundLimits.minWithdrawRupees}
+            maxWithdrawRupees={fundLimits.maxWithdrawRupees}
+            onSubViewChange={handleFundsSubViewChange}
             onAddFund={handleAddFund}
             onWithdrawFund={handleWithdrawFund}
             onSaveBankDetails={handleSaveBankDetails}
@@ -985,6 +1042,7 @@ function App({
   const [installedVersion, setInstalledVersion] = useState<InstalledAppVersion | null>(null);
   const [updateModalVisible, setUpdateModalVisible] = useState(false);
   const [features, setFeatures] = useState<AppFeatureFlags>(DEFAULT_FEATURES);
+  const [fundLimits, setFundLimits] = useState<FundLimits>(DEFAULT_FUND_LIMITS);
   const [checkingMaintenance, setCheckingMaintenance] = useState(false);
 
   const syncSettingsFlags = useCallback(async (): Promise<void> => {
@@ -999,6 +1057,7 @@ function App({
         telegramEnabled: settings.telegramEnabled !== false,
         maintenanceMode: Boolean(settings.maintenanceMode),
       });
+      setFundLimits(resolveFundLimits(settings));
     } catch {
       // Keep last known flags if offline or unreachable.
     } finally {
@@ -1146,6 +1205,8 @@ function App({
             onTokenChange={handleTokenChange}
             features={features}
             onFeaturesChange={setFeatures}
+            fundLimits={fundLimits}
+            onFundLimitsChange={setFundLimits}
           />
         ) : (
           <LoginScreen onAuthenticated={handleAuthenticated} />

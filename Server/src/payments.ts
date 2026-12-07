@@ -272,9 +272,7 @@ export async function createPay0Payment(
 ): Promise<Pay0CreateResult> {
   const gateway = config();
   const settings = await data.settings.findOne({});
-  const configuredMinimum = settings?.minDepositPaise ?? 10_000;
-  const minimum =
-    process.env.NODE_ENV === "production" ? configuredMinimum : Math.min(configuredMinimum, 100);
+  const minimum = settings?.minDepositPaise ?? 10_000;
   if (
     !Number.isSafeInteger(amountPaise) ||
     amountPaise < minimum ||

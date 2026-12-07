@@ -193,10 +193,13 @@ test(
                 assert.ok(await data.markets.findOne({ _id: emptyMarket._id }));
                 assert.equal((await deleteMarket("invalid-id")).status, 400);
                 assert.equal((await deleteMarket(new ObjectId().toHexString())).status, 404);
-                assert.equal((await deleteMarket(market._id.toHexString())).status, 409);
-                assert.ok(await data.markets.findOne({ _id: market._id }));
+                assert.equal((await deleteMarket(market._id.toHexString())).status, 204);
+                const deletedSettledMarket = await data.markets.findOne({ _id: market._id });
+                assert.equal(deletedSettledMarket?.active, false);
+                assert.ok(deletedSettledMarket?.deletedAt);
                 assert.equal((await data.bets.find({ marketId: market._id }).toArray()).length, 2);
                 assert.equal((await data.users.findOne({ _id: user._id }))?.balancePaise, 175_000);
+                assert.equal((await deleteMarket(market._id.toHexString())).status, 404);
 
                 await data.days.insertOne({
                   _id: new ObjectId(),
@@ -205,13 +208,33 @@ test(
                   cancelled: false,
                   revision: 0,
                 });
-                assert.equal((await deleteMarket(emptyMarket._id.toHexString())).status, 409);
-                assert.ok(await data.days.findOne({ marketId: emptyMarket._id }));
-                await data.days.deleteMany({ marketId: emptyMarket._id });
-
                 assert.equal((await deleteMarket(emptyMarket._id.toHexString())).status, 204);
-                assert.equal(await data.markets.findOne({ _id: emptyMarket._id }), null);
+                assert.ok(await data.days.findOne({ marketId: emptyMarket._id }));
+                assert.ok((await data.markets.findOne({ _id: emptyMarket._id }))?.deletedAt);
                 assert.equal((await deleteMarket(emptyMarket._id.toHexString())).status, 404);
+
+                const pendingMarket: Market = {
+                  ...market,
+                  _id: new ObjectId(),
+                  slug: `pending-delete-test-${suffix}`,
+                };
+                await data.markets.insertOne(pendingMarket);
+                await placeBets(data, user, pendingMarket._id, [
+                  { game: "single", side: "open", ank: 3, stakePaise: 1_000 },
+                ]);
+                assert.equal(
+                  (await data.users.findOne({ _id: user._id }))?.balancePaise,
+                  174_000
+                );
+                assert.equal((await deleteMarket(pendingMarket._id.toHexString())).status, 204);
+                assert.equal(
+                  (await data.users.findOne({ _id: user._id }))?.balancePaise,
+                  175_000
+                );
+                const deletedPendingBet = await data.bets.findOne({
+                  marketId: pendingMarket._id,
+                });
+                assert.equal(deletedPendingBet?.slips[0]?.status, "refunded");
               } finally {
                 await data.days.deleteMany({ marketId: emptyMarket._id });
                 await data.markets.deleteOne({ _id: emptyMarket._id });
@@ -224,7 +247,7 @@ test(
           const { startRegistration, verifyRegistration } = await import("../src/registration.ts");
           let sentOtp = "";
           const challengeId = await startRegistration({
-            name: "Test Player", phone, dob: "1995-04-12",
+            name: "Test Player", phone,
             password: "player-password-123", confirmPassword: "player-password-123",
           }, async (_phone, code) => { sentOtp = code; });
           assert.match(sentOtp, /^\d{4}$/);
@@ -240,10 +263,10 @@ test(
             headers: { Authorization: `Bearer ${registration.token}` },
           });
           assert.equal(account.status, 200);
-          const { dob } = (await account.json()) as {
-            dob: string;
+          const { name } = (await account.json()) as {
+            name: string;
           };
-          assert.equal(dob, "1995-04-12");
+          assert.equal(name, "Test Player");
           const playerLogin = await fetch(`${api}/auth/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },

@@ -20,6 +20,7 @@ import {
   formatReversalParticulars,
   formatWinParticulars,
   formatWithdrawalParticulars,
+  formatWithdrawalRefundParticulars,
 } from "./passbook.ts";
 import {
   client,
@@ -377,7 +378,11 @@ export async function declareResult(
           side === "open"
             ? declareOpen(canonical, priced)
             : declareClose(day.openPanna ?? "", canonical, priced);
-        const market = await data.markets.findOne({ _id: marketId }, { session });
+        const market = await data.markets.findOne(
+          { _id: marketId, deletedAt: { $exists: false } },
+          { session }
+        );
+        if (!market) throw new ApiError(404, "Market not found.");
         const creditByUser = new Map<string, number>();
         const winBetsByUser = new Map<string, Array<{ request: BetRequest; slips: Slip[] }>>();
         for (const bet of bets) {
@@ -561,6 +566,7 @@ export async function reverseResult(
               side === "open"
                 ? { openPanna: "", openDeclaredAt: "", openRevision: "" }
                 : { closePanna: "", closeDeclaredAt: "", closeRevision: "" },
+            $set: { cancelled: false },
           },
           { session }
         );
@@ -570,6 +576,105 @@ export async function reverseResult(
   } catch (error) {
     throw error;
   }
+}
+
+async function refundPendingBets(
+  data: Data,
+  session: ClientSession,
+  market: Market,
+  date: string
+): Promise<number> {
+  const bets = await data.bets
+    .find({ marketId: market._id, date }, { session, lock: true })
+    .toArray();
+  const refunds = new Map<string, number>();
+  const refundBetsByUser = new Map<
+    string,
+    Array<{ request: BetRequest; slips: Slip[] }>
+  >();
+
+  for (const bet of bets) {
+    const refundedSlips: Slip[] = [];
+    const updated = bet.slips.map((slip) => {
+      if (slip.status !== "pending") return slip;
+      const id = bet.userId.toHexString();
+      refunds.set(id, safeSum([refunds.get(id) ?? 0, slip.stakePaise]));
+      refundedSlips.push(slip.slip);
+      return { ...slip, status: "refunded" as const };
+    });
+    if (refundedSlips.length === 0) continue;
+    const id = bet.userId.toHexString();
+    const list = refundBetsByUser.get(id) ?? [];
+    list.push({ request: bet.request, slips: refundedSlips });
+    refundBetsByUser.set(id, list);
+    await data.bets.updateOne(
+      { _id: bet._id },
+      { $set: { slips: updated } },
+      { session }
+    );
+  }
+
+  let refundedPaise = 0;
+  for (const [id, amount] of refunds) {
+    const entryCreatedAt = new Date();
+    const particulars = formatRefundParticulars(
+      entryCreatedAt,
+      market.name,
+      date,
+      refundBetsByUser.get(id) ?? [],
+      market.timezone
+    );
+    await moveWallet(
+      data,
+      session,
+      new ObjectId(id),
+      amount,
+      "refund",
+      `${market._id.toHexString()}:${date}`,
+      particulars,
+      entryCreatedAt
+    );
+    refundedPaise = safeSum([refundedPaise, amount]);
+  }
+  return refundedPaise;
+}
+
+export async function deleteMarket(
+  data: Data,
+  marketId: ObjectId
+): Promise<number> {
+  let refundedPaise = 0;
+  await client.withSession(async (session) => {
+    await session.withTransaction(async () => {
+      const market = await data.markets.findOne(
+        { _id: marketId, deletedAt: { $exists: false } },
+        { session, lock: true }
+      );
+      if (!market) throw new ApiError(404, "Market not found.");
+      const bets = await data.bets
+        .find({ marketId }, { session, lock: true })
+        .toArray();
+      const dates = [...new Set(bets.map((bet) => bet.date))].sort();
+      for (const date of dates) {
+        refundedPaise = safeSum([
+          refundedPaise,
+          await refundPendingBets(data, session, market, date),
+        ]);
+      }
+      await data.markets.updateOne(
+        { _id: marketId },
+        {
+          $set: {
+            active: false,
+            deletedAt: new Date(),
+            slug: `${market.slug.slice(0, 50)}-deleted-${marketId.toHexString()}`,
+          },
+        },
+        { session }
+      );
+    });
+  });
+  return refundedPaise;
 }
 
 export async function cancelMarketDay(
@@ -592,53 +697,8 @@ export async function cancelMarketDay(
         );
         if (!day) throw new ApiError(500, "Could not cancel market day.");
         const market = await data.markets.findOne({ _id: marketId }, { session });
-        const bets = await data.bets
-          .find({ marketId, date }, { session })
-          .toArray();
-        const refunds = new Map<string, number>();
-        const refundBetsByUser = new Map<string, Array<{ request: BetRequest; slips: Slip[] }>>();
-        for (const bet of bets) {
-          const refundedSlips: Slip[] = [];
-          const updated = bet.slips.map((slip) => {
-            if (slip.status !== "pending") return slip;
-            const id = bet.userId.toHexString();
-            refunds.set(id, safeSum([refunds.get(id) ?? 0, slip.stakePaise]));
-            refundedSlips.push(slip.slip);
-            return { ...slip, status: "refunded" as const };
-          });
-          if (refundedSlips.length > 0) {
-            const id = bet.userId.toHexString();
-            const list = refundBetsByUser.get(id) ?? [];
-            list.push({ request: bet.request, slips: refundedSlips });
-            refundBetsByUser.set(id, list);
-          }
-          await data.bets.updateOne(
-            { _id: bet._id },
-            { $set: { slips: updated } },
-            { session }
-          );
-        }
-        for (const [id, amount] of refunds) {
-          const entryCreatedAt = new Date();
-          const particulars = formatRefundParticulars(
-            entryCreatedAt,
-            market?.name ?? "Market",
-            date,
-            refundBetsByUser.get(id) ?? [],
-            market?.timezone
-          );
-          await moveWallet(
-            data,
-            session,
-            new ObjectId(id),
-            amount,
-            "refund",
-            `${marketId}:${date}`,
-            particulars,
-            entryCreatedAt
-          );
-          refundedPaise = safeSum([refundedPaise, amount]);
-        }
+        if (!market) throw new ApiError(404, "Market not found.");
+        refundedPaise = await refundPendingBets(data, session, market, date);
       });
     });
     return refundedPaise;
@@ -757,8 +817,26 @@ export async function createWithdrawalRequest(
         const pendingRequests = await data.withdrawalRequests
           .find({ userId, status: "pending" }, { session, lock: true })
           .toArray();
+        const heldEntries =
+          pendingRequests.length > 0
+            ? await data.entries
+                .find(
+                  {
+                    userId,
+                    kind: "adjustment",
+                    referenceId: {
+                      $in: pendingRequests.map((item) => `WD-${item._id.toHexString()}`),
+                    },
+                  },
+                  { session }
+                )
+                .toArray()
+            : [];
+        const heldRefs = new Set(heldEntries.map((item) => item.referenceId));
         const pendingTotal = safeSum(
-          pendingRequests.map((item) => item.amountPaise)
+          pendingRequests
+            .filter((item) => !heldRefs.has(`WD-${item._id.toHexString()}`))
+            .map((item) => item.amountPaise)
         );
         if (user.balancePaise - pendingTotal < amountPaise) {
           throw new ApiError(
@@ -769,6 +847,7 @@ export async function createWithdrawalRequest(
           );
         }
 
+        const createdAt = new Date();
         const entry: WithdrawalRequest = {
           _id: new ObjectId(),
           userId,
@@ -776,9 +855,23 @@ export async function createWithdrawalRequest(
           method,
           paymentDetails,
           status: "pending",
-          createdAt: new Date(),
+          createdAt,
         };
         await data.withdrawalRequests.insertOne(entry, { session });
+        await moveWallet(
+          data,
+          session,
+          userId,
+          -amountPaise,
+          "adjustment",
+          `WD-${entry._id.toHexString()}`,
+          formatWithdrawalParticulars(
+            createdAt,
+            `${method.toUpperCase()} Pending`,
+            entry._id.toHexString().slice(-6).toUpperCase()
+          ),
+          createdAt
+        );
         created = entry;
       });
     });
@@ -807,22 +900,44 @@ export async function acceptWithdrawalRequest(
         if (req.status !== "pending") {
           throw new ApiError(409, "Withdrawal request has already been processed.");
         }
-        const entryCreatedAt = new Date();
-        const withdrawalDetail = `${req.method.toUpperCase()} Approved${req.adminNote?.trim() ? ` : ${req.adminNote.trim()}` : ""}`;
-        await moveWallet(
-          data,
-          session,
-          req.userId,
-          -req.amountPaise,
-          "adjustment",
-          `WD-${req._id.toHexString()}`,
-          formatWithdrawalParticulars(
-            entryCreatedAt,
-            withdrawalDetail,
-            req._id.toHexString().slice(-6).toUpperCase()
-          ),
-          entryCreatedAt
+        const noteText = adminNote?.trim() || req.adminNote?.trim();
+        const withdrawalDetail = `${req.method.toUpperCase()} Approved${noteText ? ` : ${noteText}` : ""}`;
+        const referenceId = `WD-${req._id.toHexString()}`;
+        const existingHold = await data.entries.findOne(
+          { userId: req.userId, kind: "adjustment", referenceId },
+          { session }
         );
+        if (existingHold) {
+          await data.entries.updateOne(
+            { _id: existingHold._id },
+            {
+              $set: {
+                particulars: formatWithdrawalParticulars(
+                  existingHold.createdAt,
+                  withdrawalDetail,
+                  req._id.toHexString().slice(-6).toUpperCase()
+                ),
+              },
+            },
+            { session }
+          );
+        } else {
+          const entryCreatedAt = new Date();
+          await moveWallet(
+            data,
+            session,
+            req.userId,
+            -req.amountPaise,
+            "adjustment",
+            referenceId,
+            formatWithdrawalParticulars(
+              entryCreatedAt,
+              withdrawalDetail,
+              req._id.toHexString().slice(-6).toUpperCase()
+            ),
+            entryCreatedAt
+          );
+        }
         const reviewedAt = new Date();
         const saved = await data.withdrawalRequests.findOneAndUpdate(
           { _id: requestId, status: "pending" },
@@ -864,6 +979,44 @@ export async function rejectWithdrawalRequest(
         if (!req) throw new ApiError(404, "Withdrawal request not found.");
         if (req.status !== "pending") {
           throw new ApiError(409, "Withdrawal request has already been processed.");
+        }
+        const noteText = adminNote?.trim() || req.adminNote?.trim();
+        const referenceId = `WD-${req._id.toHexString()}`;
+        const existingHold = await data.entries.findOne(
+          { userId: req.userId, kind: "adjustment", referenceId },
+          { session }
+        );
+        if (existingHold && existingHold.amountPaise < 0) {
+          const rejectedDetail = `${req.method.toUpperCase()} Rejected${noteText ? ` : ${noteText}` : ""}`;
+          const shortId = req._id.toHexString().slice(-6).toUpperCase();
+          await data.entries.updateOne(
+            { _id: existingHold._id },
+            {
+              $set: {
+                particulars: formatWithdrawalParticulars(
+                  existingHold.createdAt,
+                  rejectedDetail,
+                  shortId
+                ),
+              },
+            },
+            { session }
+          );
+          const refundCreatedAt = new Date();
+          await moveWallet(
+            data,
+            session,
+            req.userId,
+            req.amountPaise,
+            "refund",
+            `WD-REFUND-${req._id.toHexString()}`,
+            formatWithdrawalRefundParticulars(
+              refundCreatedAt,
+              rejectedDetail,
+              shortId
+            ),
+            refundCreatedAt
+          );
         }
         const reviewedAt = new Date();
         const saved = await data.withdrawalRequests.findOneAndUpdate(

@@ -25,7 +25,6 @@ export interface User {
   email?: string;
   name?: string;
   phone?: string;
-  dob?: string;
   referralCode?: string;
   disabled: boolean;
   balancePaise: number;
@@ -351,6 +350,16 @@ export interface Banner {
   sortOrder: number;
 }
 
+export interface LandingFaq {
+  _id: string;
+  question: string;
+  answer: string;
+  active: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppReleaseItem {
   _id: string;
   versionCode: number;
@@ -386,6 +395,12 @@ export interface Winner {
   date: string;
   winningPaise: number;
   createdAt?: string;
+}
+
+export interface ResultWinnerPreview {
+  totalBiddingPaise: number;
+  totalWinningPaise: number;
+  winners: Winner[];
 }
 
 export interface PanaChartCell {

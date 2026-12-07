@@ -1,12 +1,14 @@
 import React from 'react';
-import { Linking, Share } from 'react-native';
+import { Linking, Share, TextInput } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import App from '../App';
+import { GradientButton } from '../src/components/atoms/GradientButton';
 import { QuickActionGrid } from '../src/components/organisms/QuickActionGrid';
 import { MaintenanceView } from '../src/components/organisms/MaintenanceView';
 import { BottomTabBar } from '../src/components/organisms/BottomTabBar';
 import { ContactLinksRow } from '../src/components/molecules/ContactLinksRow';
 import { RadioOption } from '../src/components/atoms/RadioOption';
+import { TermsDialog } from '../src/components/organisms/TermsDialog';
 import {
   APP_SHARE_MESSAGE,
   APP_SHARE_URL,
@@ -16,6 +18,7 @@ import {
 } from '../src/constants/support';
 import { FundsScreen } from '../src/screens/FundsScreen';
 import { HomeScreen } from '../src/screens/HomeScreen';
+import { StatusBadge } from '../src/components/atoms/StatusBadge';
 import * as api from '../src/services/api';
 import {
   formatDisplayTime,
@@ -267,5 +270,228 @@ describe('Market timing formatting, sorting, and Withdrawal navigation', () => {
     await ReactTestRenderer.act(() => renderer.unmount());
     loadSpy.mockRestore();
     settingsSpy.mockRestore();
+  });
+
+  test('Live withdrawal updates wallet balance immediately and refreshes account data', async () => {
+    const settingsSpy = jest.spyOn(api, 'fetchAppSettings').mockResolvedValue({});
+    const loadSpy = jest
+      .spyOn(api, 'loadAccount')
+      .mockResolvedValueOnce({
+        markets: [],
+        bids: [],
+        transactions: [],
+        balanceRupees: 2000,
+        profile: { name: 'Player', phone: '9876543210', email: '' },
+        bankDetails: {
+          accountHolder: 'Player',
+          bankName: 'SBI',
+          accountNumber: '1234567890',
+          ifscCode: 'SBIN0000001',
+          upiId: 'player@upi',
+        },
+        referralCode: 'REF123',
+        support: { whatsappNumber: '', telegramLink: '' },
+      })
+      .mockResolvedValueOnce({
+        markets: [],
+        bids: [],
+        transactions: [
+          {
+            id: 'wd-1',
+            type: 'withdraw',
+            title: 'Withdrawal Request ( UPI Pending )',
+            amountRupees: 500,
+            beforeBalance: 2000,
+            afterBalance: 1500,
+            status: 'Pending',
+            timestamp: 'now',
+          },
+        ],
+        balanceRupees: 1500,
+        profile: { name: 'Player', phone: '9876543210', email: '' },
+        bankDetails: {
+          accountHolder: 'Player',
+          bankName: 'SBI',
+          accountNumber: '1234567890',
+          ifscCode: 'SBIN0000001',
+          upiId: 'player@upi',
+        },
+        referralCode: 'REF123',
+        support: { whatsappNumber: '', telegramLink: '' },
+      });
+    const withdrawSpy = jest
+      .spyOn(api, 'submitWithdrawalRequest')
+      .mockResolvedValue({ balancePaise: 150000 });
+
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <App initialSession={{ token: 'live-test-token' }} />,
+      );
+    });
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(QuickActionGrid).props.onWithdraw();
+    });
+    const fundsBefore = renderer.root.findByType(FundsScreen);
+    expect(fundsBefore.props.balanceRupees).toBe(2000);
+
+    await ReactTestRenderer.act(async () => {
+      await fundsBefore.props.onWithdrawFund(500, 'upi');
+    });
+
+    expect(withdrawSpy).toHaveBeenCalledWith('live-test-token', 500, 'upi');
+    expect(loadSpy).toHaveBeenCalledTimes(2);
+    const fundsAfter = renderer.root.findByType(FundsScreen);
+    expect(fundsAfter.props.balanceRupees).toBe(1500);
+    expect(fundsAfter.props.transactions).toHaveLength(1);
+
+    await ReactTestRenderer.act(() => renderer.unmount());
+    withdrawSpy.mockRestore();
+    loadSpy.mockRestore();
+    settingsSpy.mockRestore();
+  });
+
+  test('StatusBadge renders full "Closed for Today" text without single-line clipping', () => {
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(<StatusBadge status="closed" />);
+    });
+    const textNode = renderer.root.findByType(require('react-native-paper').Text);
+    expect(textNode.props.children).toBe('Closed for Today');
+    expect(textNode.props.numberOfLines).toBeUndefined();
+    expect(textNode.props.adjustsFontSizeToFit).toBeUndefined();
+    ReactTestRenderer.act(() => renderer.unmount());
+  });
+
+  test('App enforces admin-configured minimum deposit and withdrawal limits in Add Fund and Withdraw Fund', async () => {
+    const flash = require('react-native-flash-message') as { showMessage: jest.Mock };
+    flash.showMessage.mockClear();
+
+    const settingsSpy = jest.spyOn(api, 'fetchAppSettings').mockResolvedValue({
+      minDepositPaise: 30000,
+      minWithdrawalPaise: 20000,
+      maxWithdrawalPaise: 200000,
+    });
+    const loadSpy = jest.spyOn(api, 'loadAccount').mockResolvedValue({
+      markets: [],
+      bids: [],
+      transactions: [],
+      balanceRupees: 2500,
+      profile: { name: 'Player', phone: '9876543210', email: '' },
+      bankDetails: {
+        accountHolder: 'Player',
+        bankName: 'SBI',
+        accountNumber: '1234567890',
+        ifscCode: 'SBIN0000001',
+        upiId: 'player@upi',
+      },
+      referralCode: 'REF123',
+      support: { whatsappNumber: '', telegramLink: '' },
+      limits: {
+        minDepositRupees: 300,
+        minWithdrawRupees: 200,
+        maxWithdrawRupees: 2000,
+      },
+    });
+    const pay0Spy = jest.spyOn(api, 'createPay0Payment').mockResolvedValue({
+      orderId: 'ord-1',
+      amountPaise: 30000,
+      status: 'processing',
+      paymentUrl: 'https://pay.example.com/1',
+    });
+    const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const withdrawSpy = jest
+      .spyOn(api, 'submitWithdrawalRequest')
+      .mockResolvedValue({ balancePaise: 230000 });
+
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <App initialSession={{ token: 'live-test-token' }} />,
+      );
+    });
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(QuickActionGrid).props.onAddFunds();
+    });
+
+    const depositInput = renderer.root.findByType(TextInput);
+    await ReactTestRenderer.act(async () => {
+      depositInput.props.onChangeText('200');
+    });
+    const addCashBtn = renderer.root
+      .findAllByType(GradientButton)
+      .find(node => node.props.label === 'ADD CASH')!;
+    await ReactTestRenderer.act(async () => {
+      addCashBtn.props.onPress();
+    });
+    expect(pay0Spy).not.toHaveBeenCalled();
+    expect(flash.showMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Minimum amount is ₹300.' }),
+    );
+
+    await ReactTestRenderer.act(async () => {
+      depositInput.props.onChangeText('300');
+    });
+    await ReactTestRenderer.act(async () => {
+      addCashBtn.props.onPress();
+    });
+    expect(pay0Spy).toHaveBeenCalledWith('live-test-token', 300);
+
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(BottomTabBar).props.onTabPress('home');
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(QuickActionGrid).props.onWithdraw();
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.root.findByType(TermsDialog).props.onAccept();
+    });
+
+    const withdrawInput = renderer.root.findByType(TextInput);
+    const upiRadio = renderer.root
+      .findAllByType(RadioOption)
+      .find(node => node.props.label === 'UPI')!;
+    await ReactTestRenderer.act(async () => {
+      upiRadio.props.onPress();
+      withdrawInput.props.onChangeText('150');
+    });
+    const sendWithdrawBtn = renderer.root
+      .findAllByType(GradientButton)
+      .find(node => node.props.label === 'SEND REQUEST')!;
+    await ReactTestRenderer.act(async () => {
+      sendWithdrawBtn.props.onPress();
+    });
+    expect(withdrawSpy).not.toHaveBeenCalled();
+    expect(flash.showMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Minimum withdrawal amount is ₹200.' }),
+    );
+
+    await ReactTestRenderer.act(async () => {
+      withdrawInput.props.onChangeText('2500');
+    });
+    await ReactTestRenderer.act(async () => {
+      sendWithdrawBtn.props.onPress();
+    });
+    expect(withdrawSpy).not.toHaveBeenCalled();
+    expect(flash.showMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Maximum withdrawal amount is ₹2000.' }),
+    );
+
+    await ReactTestRenderer.act(async () => {
+      withdrawInput.props.onChangeText('200');
+    });
+    await ReactTestRenderer.act(async () => {
+      sendWithdrawBtn.props.onPress();
+    });
+    expect(withdrawSpy).toHaveBeenCalledWith('live-test-token', 200, 'upi');
+
+    await ReactTestRenderer.act(() => renderer.unmount());
+    settingsSpy.mockRestore();
+    loadSpy.mockRestore();
+    pay0Spy.mockRestore();
+    openUrlSpy.mockRestore();
+    withdrawSpy.mockRestore();
   });
 });

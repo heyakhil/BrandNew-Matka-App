@@ -47,6 +47,9 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   cardTitle: {
+    width: '100%',
+    fontSize: 14,
+    lineHeight: 20,
     color: APP_COLORS.textPrimary,
     fontWeight: '700',
     textAlign: 'center',

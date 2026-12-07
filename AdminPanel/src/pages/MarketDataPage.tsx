@@ -45,12 +45,15 @@ function sumColumnPaise(cells: readonly MarketDataCell[]): number {
   return cells.reduce((sum, item) => sum + item.amountPaise, 0);
 }
 
-function buildClipboardText(columns: MarketDataResponse["columns"]): string {
-  const lines: string[] = [];
+function buildClipboardText(data: MarketDataResponse): string {
+  const marketName =
+    data.markets.find((market) => market._id === data.marketId)?.name ??
+    "All markets";
+  const lines = [`Market: ${marketName}`, `Date: ${data.date}`];
   let grandTotalPaise = 0;
 
   for (const { key, label } of COLUMN_DEFS) {
-    const cells = columns[key];
+    const cells = data.columns[key];
     lines.push(label);
     for (const cell of cells) {
       lines.push(`${cell.number} - ${formatPlainAmount(cell.amountPaise)}`);
@@ -134,7 +137,7 @@ export function MarketDataPage({ onChanged, onError }: ActionProps): ReactNode {
   const handleCopy = async (): Promise<void> => {
     if (!data?.columns) return;
     try {
-      await writeTextToClipboard(buildClipboardText(data.columns));
+      await writeTextToClipboard(buildClipboardText(data));
       setCopied(true);
       onChanged("Market data copied to clipboard.");
       window.setTimeout(() => setCopied(false), 2000);

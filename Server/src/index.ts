@@ -20,6 +20,7 @@ import {
   ObjectId,
   type AdminPermission,
   type BankDetails,
+  type Bet,
   type User,
 } from "./db.ts";
 import { ZodError, z } from "zod";
@@ -57,6 +58,7 @@ import {
   cancelMarketDay,
   createWithdrawalRequest,
   declareResult,
+  deleteMarket as deleteMarketRecord,
   marketDate,
   placeBets,
   rejectWithdrawalRequest,
@@ -92,8 +94,62 @@ import {
 
 const app = express();
 const adminOrigin = process.env.ADMIN_ORIGIN ?? "http://localhost:5173";
+const landingOrigins = new Set(
+  (process.env.LANDING_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+);
+const isAllowedBrowserOrigin = (origin: string | undefined): boolean => {
+  if (!origin || origin === adminOrigin || landingOrigins.has(origin)) return true;
+  if (process.env.NODE_ENV !== "production") {
+    return origin === "null" || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  }
+  return false;
+};
 app.disable("x-powered-by");
-app.use(cors({ origin: adminOrigin, credentials: true }));
+const isPublicLandingGet = (request: Request): boolean => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
+  return (
+    request.path === "/api/markets" ||
+    /^\/api\/markets\/[a-f\d]{24}\/chart$/i.test(request.path) ||
+    request.path === "/api/banners" ||
+    request.path === "/api/settings" ||
+    request.path === "/api/faqs" ||
+    request.path === "/api/app-update/latest" ||
+    /^\/api\/app-update\/download\/[a-f\d]{24}$/i.test(request.path)
+  );
+};
+const publicLandingCors = (
+  request: Request,
+  response: Response,
+  next: NextFunction
+): void => {
+  if (!isPublicLandingGet(request)) {
+    next();
+    return;
+  }
+  response.setHeader("Access-Control-Allow-Origin", "*");
+  response.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
+  if (request.method === "OPTIONS") {
+    response.status(204).end();
+    return;
+  }
+  next();
+};
+const adminCors = cors({
+  origin: (origin, callback) => callback(null, isAllowedBrowserOrigin(origin)),
+  credentials: true,
+});
+app.use(publicLandingCors);
+app.use((request: Request, response: Response, next: NextFunction) => {
+  if (isPublicLandingGet(request)) {
+    next();
+    return;
+  }
+  adminCors(request, response, next);
+});
 app.use(express.json({ limit: "3mb" }));
 app.use(express.urlencoded({ extended: false, limit: "16kb" }));
 app.use((request: Request, response: Response, next: NextFunction) => {
@@ -109,7 +165,32 @@ app.use((request: Request, response: Response, next: NextFunction) => {
   next();
 });
 
-const loginAttempts = new Map<string, { count: number; until: number }>();
+const loginAttempts = new Map<
+  string,
+  { count: number; until: number; identifier: string }
+>();
+
+function authAttemptIdentifier(request: Request): string {
+  const body = request.body as Record<string, unknown> | undefined;
+  const candidate =
+    typeof body?.phone === "string"
+      ? body.phone
+      : typeof body?.email === "string"
+      ? body.email
+      : typeof body?.challengeId === "string"
+      ? body.challengeId
+      : "unknown";
+  return candidate.trim().toLowerCase();
+}
+
+function clearLoginAttempts(identifier?: string): void {
+  if (!identifier) return;
+  const normalized = identifier.trim().toLowerCase();
+  for (const [key, attempt] of loginAttempts) {
+    if (attempt.identifier === normalized) loginAttempts.delete(key);
+  }
+}
+
 function limitLogin(
   request: Request,
   response: Response,
@@ -119,7 +200,8 @@ function limitLogin(
     for (const [address, attempt] of loginAttempts)
       if (attempt.until <= Date.now()) loginAttempts.delete(address);
   }
-  const key = request.ip ?? "unknown";
+  const identifier = authAttemptIdentifier(request);
+  const key = `${request.ip ?? "unknown"}:${request.path}:${identifier}`;
   const now = Date.now();
   const attempt = loginAttempts.get(key);
   if (attempt && attempt.until > now && attempt.count >= 10) {
@@ -130,8 +212,11 @@ function limitLogin(
     key,
     attempt && attempt.until > now
       ? { ...attempt, count: attempt.count + 1 }
-      : { count: 1, until: now + 15 * 60_000 }
+      : { count: 1, until: now + 15 * 60_000, identifier }
   );
+  response.once("finish", () => {
+    if (response.statusCode < 400) loginAttempts.delete(key);
+  });
   next();
 }
 
@@ -397,7 +482,10 @@ app.get("/api/markets", async (_request, response) => {
 app.get("/api/markets/:id/chart", async (request, response) => {
   try {
     const marketId = new ObjectId(objectIdSchema.parse(request.params.id));
-    const market = await data.markets.findOne({ _id: marketId });
+    const market = await data.markets.findOne({
+      _id: marketId,
+      deletedAt: { $exists: false },
+    });
     if (!market) throw new ApiError(404, "Market not found.");
     const days = await data.days
       .find({ marketId, cancelled: false })
@@ -436,7 +524,6 @@ app.get("/api/me", playerAuth, (_request, response) => {
     email: user.email,
     name: user.name ?? "",
     phone: user.phone ?? "",
-    dob: user.dob ?? "",
     referralCode: user.referralCode ?? "",
     balancePaise: user.balancePaise,
     bankDetails: user.bankDetails ?? null,
@@ -496,13 +583,18 @@ app.post("/api/me/withdrawals", playerAuth, async (request, response) => {
         method: z.enum(["bank", "upi"]),
       })
       .parse(request.body);
+    const userId = currentUser(response)._id;
     const created = await createWithdrawalRequest(
       data,
-      currentUser(response)._id,
+      userId,
       amountRupees * 100,
       method
     );
-    response.status(201).json(created);
+    const updatedUser = await data.users.findOne({ _id: userId });
+    response.status(201).json({
+      ...created,
+      balancePaise: updatedUser?.balancePaise,
+    });
   } catch (error) {
     handleError(error, response);
   }
@@ -634,7 +726,25 @@ app.get("/api/me/bets", playerAuth, async (_request, response) => {
       .sort({ createdAt: -1 })
       .limit(100)
       .toArray();
-    response.json(bets);
+    const marketIds = [
+      ...new Set(bets.map((bet) => bet.marketId.toHexString())),
+    ]
+      .filter((id) => ObjectId.isValid(id))
+      .map((id) => new ObjectId(id));
+    const markets =
+      marketIds.length > 0
+        ? await data.markets.find({ _id: { $in: marketIds } }).toArray()
+        : [];
+    const marketNameById = new Map(
+      markets.map((market) => [market._id.toHexString(), market.name])
+    );
+    response.json(
+      bets.map((bet) => ({
+        ...bet,
+        marketName:
+          marketNameById.get(bet.marketId.toHexString()) ?? "Market",
+      }))
+    );
   } catch (error) {
     handleError(error, response);
   }
@@ -807,15 +917,15 @@ app.get("/api/admin/dashboard", adminAuth, requireAdminPermission("dashboard"), 
           COALESCE((SELECT SUM(total_stake_paise) FROM bets WHERE DATE(CONVERT_TZ(created_at, '+00:00', '+05:30')) = DATE(CONVERT_TZ(NOW(), '+00:00', '+05:30'))), 0) AS today_bid_paise,
             COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise > 0 AND DATE(CONVERT_TZ(created_at, '+00:00', '+05:30')) = DATE(CONVERT_TZ(NOW(), '+00:00', '+05:30'))), 0) AS today_deposit_paise,
             COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise > 0), 0) AS total_deposit_paise,
-            COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise < 0 AND DATE(CONVERT_TZ(created_at, '+00:00', '+05:30')) = DATE(CONVERT_TZ(NOW(), '+00:00', '+05:30'))), 0) AS today_withdrawal_paise,
+            COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise < 0 AND (reference_id NOT LIKE 'WD-%' OR EXISTS (SELECT 1 FROM withdrawal_requests wr WHERE wr.id = SUBSTRING(wallet_entries.reference_id, 4) AND wr.status = 'approved')) AND DATE(CONVERT_TZ(created_at, '+00:00', '+05:30')) = DATE(CONVERT_TZ(NOW(), '+00:00', '+05:30'))), 0) AS today_withdrawal_paise,
           COALESCE((SELECT SUM(balance_paise) FROM users WHERE role = 'player'), 0) AS wallet_balance_paise,
           COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE kind IN ('win', 'reversal')), 0) AS total_win_paise,
           COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise > 0 AND reference_id NOT LIKE 'pay0:%'), 0) AS total_manual_added_paise,
           COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise > 0 AND reference_id LIKE 'pay0:%'), 0) AS total_online_deposit_paise,
-          COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise < 0), 0) AS total_withdrawal_paise`
+          COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE kind = 'adjustment' AND amount_paise < 0 AND (reference_id NOT LIKE 'WD-%' OR EXISTS (SELECT 1 FROM withdrawal_requests wr WHERE wr.id = SUBSTRING(wallet_entries.reference_id, 4) AND wr.status = 'approved'))), 0) AS total_withdrawal_paise`
       ),
       data.users.countDocuments({ role: "player" }),
-      data.markets.countDocuments(),
+      data.markets.countDocuments({ deletedAt: { $exists: false } }),
       data.bets.countDocuments(),
       data.days.countDocuments({
         $or: [
@@ -1096,7 +1206,7 @@ app.get("/api/admin/users", adminAuth, requireAdminPermission("users"), async (r
       ),
       sqlPool.execute<RowDataPacket[]>(
         `SELECT
-           u.id, u.email, u.name, u.phone, u.dob, u.referral_code, u.disabled, u.balance_paise, u.created_at,
+           u.id, u.email, u.name, u.phone, u.referral_code, u.disabled, u.balance_paise, u.created_at,
            COALESCE(b.total_game_paise, 0) AS total_game_amount_paise,
            COALESCE(w.total_won_paise, 0) AS total_won_paise,
            COALESCE(w.total_withdraw_paise, 0) AS total_withdraw_paise,
@@ -1111,7 +1221,7 @@ app.get("/api/admin/users", adminAuth, requireAdminPermission("users"), async (r
            SELECT
              user_id,
              SUM(CASE WHEN kind IN ('win', 'reversal') THEN amount_paise ELSE 0 END) AS total_won_paise,
-             SUM(CASE WHEN kind = 'adjustment' AND amount_paise < 0 THEN -amount_paise ELSE 0 END) AS total_withdraw_paise,
+             SUM(CASE WHEN kind = 'adjustment' AND amount_paise < 0 AND (reference_id NOT LIKE 'WD-%' OR EXISTS (SELECT 1 FROM withdrawal_requests wr WHERE wr.id = SUBSTRING(wallet_entries.reference_id, 4) AND wr.status = 'approved')) THEN -amount_paise ELSE 0 END) AS total_withdraw_paise,
              SUM(CASE WHEN kind = 'adjustment' AND amount_paise > 0 AND (LOWER(reference_id) LIKE '%bonus%' OR LOWER(COALESCE(particulars, '')) LIKE '%bonus%') THEN amount_paise ELSE 0 END) AS total_bonus_paise
            FROM wallet_entries
            GROUP BY user_id
@@ -1129,7 +1239,6 @@ app.get("/api/admin/users", adminAuth, requireAdminPermission("users"), async (r
         email: row.email ? String(row.email) : undefined,
         name: row.name ? String(row.name) : undefined,
         phone: row.phone ? String(row.phone) : undefined,
-        dob: row.dob ? String(row.dob) : undefined,
         referralCode: row.referral_code ? String(row.referral_code) : undefined,
         disabled: Boolean(row.disabled),
         balancePaise: Number(row.balance_paise ?? 0),
@@ -1281,6 +1390,7 @@ app.delete("/api/admin/users/:id", adminAuth, requireAdminPermission("users.mana
   try {
     const id = objectIdSchema.parse(request.params.id);
     const targetId = new ObjectId(id);
+    let deletedPhone: string | undefined;
     await client.withSession((session) =>
       session.withTransaction(async () => {
         const existing = await data.users.findOne(
@@ -1288,6 +1398,7 @@ app.delete("/api/admin/users/:id", adminAuth, requireAdminPermission("users.mana
           { session, lock: true }
         );
         if (!existing) throw new ApiError(404, "User not found.");
+        deletedPhone = existing.phone;
 
         const targetHex = targetId.toHexString();
         await session.connection.execute(
@@ -1319,6 +1430,7 @@ app.delete("/api/admin/users/:id", adminAuth, requireAdminPermission("users.mana
         await data.users.deleteOne({ _id: targetId, role: "player" }, { session });
       })
     );
+    clearLoginAttempts(deletedPhone);
     response.status(204).end();
   } catch (error) {
     handleError(error, response);
@@ -1383,7 +1495,10 @@ app.post(
 
 app.get("/api/admin/markets", adminAuth, requireAnyAdminPermission(["markets", "results"]), async (_request, response) => {
   try {
-    const markets = await data.markets.find().sort({ openTime: 1 }).toArray();
+    const markets = await data.markets
+      .find({ deletedAt: { $exists: false } })
+      .sort({ openTime: 1 })
+      .toArray();
     const now = new Date();
     response.json(markets.map((market) => ({
       ...market,
@@ -1422,7 +1537,7 @@ app.get("/api/admin/users/:id/profile", adminAuth, requireAdminPermission("users
           COALESCE((SELECT SUM(total_stake_paise) FROM bets WHERE user_id = ?), 0) AS total_bid_paise,
           COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind IN ('win', 'reversal')), 0) AS total_win_paise,
           COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind = 'adjustment' AND amount_paise > 0), 0) AS deposits_paise,
-          COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind = 'adjustment' AND amount_paise < 0), 0) AS withdrawals_paise`,
+          COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind = 'adjustment' AND amount_paise < 0 AND (reference_id NOT LIKE 'WD-%' OR EXISTS (SELECT 1 FROM withdrawal_requests wr WHERE wr.id = SUBSTRING(wallet_entries.reference_id, 4) AND wr.status = 'approved'))), 0) AS withdrawals_paise`,
         [userHex, userHex, userHex, userHex, userHex]
       ),
       data.userStatusLogs
@@ -1479,7 +1594,6 @@ app.get("/api/admin/users/:id/profile", adminAuth, requireAdminPermission("users
         name: user.name,
         email: user.email,
         phone: user.phone,
-        dob: user.dob,
         referralCode: user.referralCode,
         disabled: user.disabled,
         balancePaise: user.balancePaise,
@@ -1589,7 +1703,7 @@ app.get("/api/admin/users/:id/report", adminAuth, requireAdminPermission("users"
       `SELECT
         COALESCE((SELECT SUM(total_stake_paise) FROM bets WHERE user_id = ? AND DATE(CONVERT_TZ(created_at, '+00:00', '+05:30')) = DATE(CONVERT_TZ(NOW(), '+00:00', '+05:30'))), 0) AS today_bid_paise,
         COALESCE((SELECT SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind = 'adjustment' AND amount_paise > 0), 0) AS deposits_paise,
-        COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind = 'adjustment' AND amount_paise < 0), 0) AS withdrawals_paise`,
+        COALESCE((SELECT -SUM(amount_paise) FROM wallet_entries WHERE user_id = ? AND kind = 'adjustment' AND amount_paise < 0 AND (reference_id NOT LIKE 'WD-%' OR EXISTS (SELECT 1 FROM withdrawal_requests wr WHERE wr.id = SUBSTRING(wallet_entries.reference_id, 4) AND wr.status = 'approved'))), 0) AS withdrawals_paise`,
       [userId.toHexString(), userId.toHexString(), userId.toHexString()]
     );
     response.json({
@@ -1715,7 +1829,10 @@ app.patch("/api/admin/markets/:id", adminAuth, requireAdminPermission("markets")
     if (input.limits && input.limits.minPaise > input.limits.maxPaise)
       throw new ApiError(400, "Invalid stake limits.");
     const marketId = new ObjectId(id);
-    const current = await data.markets.findOne({ _id: marketId });
+    const current = await data.markets.findOne({
+      _id: marketId,
+      deletedAt: { $exists: false },
+    });
     if (!current) throw new ApiError(404, "Market not found.");
     const nextOpenTime = input.openTime ?? current.openTime;
     const nextCloseTime = input.closeTime ?? current.closeTime;
@@ -1736,7 +1853,7 @@ app.patch("/api/admin/markets/:id", adminAuth, requireAdminPermission("markets")
     if (input.active === false)
       await cancelMarketDay(data, marketId, marketDate(new Date(), current));
     const market = await data.markets.findOneAndUpdate(
-      { _id: marketId },
+      { _id: marketId, deletedAt: { $exists: false } },
       { $set: input },
       { returnDocument: "after" }
     );
@@ -1750,18 +1867,9 @@ app.patch("/api/admin/markets/:id", adminAuth, requireAdminPermission("markets")
 app.delete("/api/admin/markets/:id", adminAuth, requireAdminPermission("markets"), async (request, response) => {
   try {
     const id = new ObjectId(objectIdSchema.parse(request.params.id));
-    const { deletedCount } = await data.markets.deleteOne({ _id: id });
-    if (!deletedCount) throw new ApiError(404, "Market not found.");
+    await deleteMarketRecord(data, id);
     response.status(204).end();
   } catch (error) {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ER_ROW_IS_REFERENCED_2"
-    ) {
-      handleError(new ApiError(409, "Markets with bets or results cannot be deleted. Turn off the market instead."), response);
-      return;
-    }
     handleError(error, response);
   }
 });
@@ -1822,6 +1930,45 @@ app.post("/api/admin/results/reverse", adminAuth, requireAdminPermission("result
         input.date,
         input.side
       ),
+    });
+  } catch (error) {
+    handleError(error, response);
+  }
+});
+
+app.get("/api/admin/results/winners-preview", adminAuth, requireAdminPermission("results"), async (request, response) => {
+  try {
+    const query = z
+      .object({
+        marketId: objectIdSchema,
+        date: dateSchema,
+      })
+      .parse(request.query);
+    const bets = await data.bets
+      .find({ marketId: new ObjectId(query.marketId), date: query.date })
+      .sort({ createdAt: -1 })
+      .toArray();
+    const totalBiddingPaise = bets.reduce(
+      (total, bet) =>
+        total +
+        bet.slips.reduce(
+          (slipTotal, slip) =>
+            slipTotal + (slip.status === "refunded" ? 0 : slip.stakePaise),
+          0
+        ),
+      0
+    );
+    const totalWinningPaise = bets.reduce(
+      (total, bet) =>
+        total +
+        bet.slips.reduce((slipTotal, slip) => slipTotal + slip.winningPaise, 0),
+      0
+    );
+
+    response.json({
+      totalBiddingPaise,
+      totalWinningPaise,
+      winners: await buildWinnerRows(bets),
     });
   } catch (error) {
     handleError(error, response);
@@ -1932,6 +2079,52 @@ function formatSlipDisplay(slip: Slip): {
         editValue: "",
       };
   }
+}
+
+async function buildWinnerRows(bets: Bet[]) {
+  const winningBets = bets.filter((bet) =>
+    bet.slips.some((slip) => slip.winningPaise > 0)
+  );
+  const userIds = [...new Set(winningBets.map((bet) => bet.userId.toHexString()))];
+  const marketIds = [...new Set(winningBets.map((bet) => bet.marketId.toHexString()))];
+  const [users, markets] = await Promise.all([
+    userIds.length
+      ? data.users.find({ _id: { $in: userIds.map((id) => new ObjectId(id)) } }).toArray()
+      : Promise.resolve([]),
+    marketIds.length
+      ? data.markets.find({ _id: { $in: marketIds.map((id) => new ObjectId(id)) } }).toArray()
+      : Promise.resolve([]),
+  ]);
+  const usersById = new Map(users.map((user) => [user._id.toHexString(), user]));
+  const marketsById = new Map(markets.map((market) => [market._id.toHexString(), market]));
+
+  return winningBets.flatMap((bet) => {
+    const betHex = bet._id.toHexString();
+    const player = usersById.get(bet.userId.toHexString());
+    const userName = player?.name ?? player?.email ?? "Player";
+    const userPhone = player?.phone ?? "";
+    const marketName = marketsById.get(bet.marketId.toHexString())?.name ?? "Market";
+    return bet.slips
+      .map((slip, index) => ({ slip, index }))
+      .filter(({ slip }) => slip.winningPaise > 0)
+      .map(({ slip, index }) => {
+        const info = formatSlipDisplay(slip.slip);
+        return {
+          _id: `${betHex}-${index + 1}`,
+          displayId: `${betHex.slice(-6).toUpperCase()}-${index + 1}`,
+          userId: bet.userId,
+          userName,
+          userPhone,
+          marketName,
+          session: info.session || "null",
+          amountPaise: slip.stakePaise,
+          numberLabel: info.numberLabel,
+          date: bet.date,
+          winningPaise: slip.winningPaise,
+          createdAt: bet.createdAt,
+        };
+      });
+  });
 }
 
 app.get(
@@ -2160,7 +2353,10 @@ app.get(
         });
 
       const date = query.date ?? indiaDate();
-      const markets = await data.markets.find().sort({ openTime: 1 }).toArray();
+      const markets = await data.markets
+        .find({ deletedAt: { $exists: false } })
+        .sort({ openTime: 1 })
+        .toArray();
       const selectedMarketId = query.marketId ?? markets[0]?._id.toHexString() ?? "";
 
       const buckets = {
@@ -2426,49 +2622,7 @@ app.get("/api/admin/reports/winners", adminAuth, requireAdminPermission("market.
       .sort({ createdAt: -1 })
       .limit(500)
       .toArray();
-    const winningBets = bets.filter((bet) =>
-      bet.slips.some((slip) => slip.winningPaise > 0)
-    );
-    const userIds = [...new Set(winningBets.map((bet) => bet.userId.toHexString()))];
-    const marketIds = [...new Set(winningBets.map((bet) => bet.marketId.toHexString()))];
-    const [users, markets] = await Promise.all([
-      userIds.length
-        ? data.users.find({ _id: { $in: userIds.map((id) => new ObjectId(id)) } }).toArray()
-        : Promise.resolve([]),
-      marketIds.length
-        ? data.markets.find({ _id: { $in: marketIds.map((id) => new ObjectId(id)) } }).toArray()
-        : Promise.resolve([]),
-    ]);
-    const usersById = new Map(users.map((user) => [user._id.toHexString(), user]));
-    const marketsById = new Map(markets.map((market) => [market._id.toHexString(), market]));
-
-    const rows = winningBets.flatMap((bet) => {
-      const betHex = bet._id.toHexString();
-      const player = usersById.get(bet.userId.toHexString());
-      const userName = player?.name ?? player?.email ?? "Player";
-      const userPhone = player?.phone ?? "";
-      const marketName = marketsById.get(bet.marketId.toHexString())?.name ?? "Market";
-      return bet.slips
-        .map((slip, index) => ({ slip, index }))
-        .filter(({ slip }) => slip.winningPaise > 0)
-        .map(({ slip, index }) => {
-          const info = formatSlipDisplay(slip.slip);
-          return {
-            _id: `${betHex}-${index + 1}`,
-            displayId: `${betHex.slice(-6).toUpperCase()}-${index + 1}`,
-            userId: bet.userId,
-            userName,
-            userPhone,
-            marketName,
-            session: info.session || "null",
-            amountPaise: slip.stakePaise,
-            numberLabel: info.numberLabel,
-            date: bet.date,
-            winningPaise: slip.winningPaise,
-            createdAt: bet.createdAt,
-          };
-        });
-    });
+    const rows = await buildWinnerRows(bets);
 
     response.json(
       search
@@ -2717,7 +2871,9 @@ app.get("/api/admin/transactions", adminAuth, requireAdminPermission("transactio
     if (query.type === "deposit") {
       conditions.push("e.kind = 'adjustment' AND e.amount_paise > 0");
     } else if (query.type === "withdrawal") {
-      conditions.push("e.kind = 'adjustment' AND e.amount_paise < 0");
+      conditions.push(
+        "e.kind = 'adjustment' AND e.amount_paise < 0 AND (e.reference_id NOT LIKE 'WD-%' OR EXISTS (SELECT 1 FROM withdrawal_requests wr WHERE wr.id = SUBSTRING(e.reference_id, 4) AND wr.status = 'approved'))"
+      );
     }
 
     const typeWhere = conditions.join(" AND ");
@@ -2947,6 +3103,110 @@ const bannerSchema = z.object({
   active: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(0),
 });
+
+const landingFaqSchema = z.object({
+  question: z.string().trim().min(3).max(300),
+  answer: z.string().trim().min(3).max(3000),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(999).default(0),
+});
+
+app.get("/api/faqs", async (_request, response) => {
+  try {
+    response.json(
+      await data.landingFaqs
+        .find({ active: true })
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .toArray()
+    );
+  } catch (error) {
+    handleError(error, response);
+  }
+});
+
+app.get(
+  "/api/admin/faqs",
+  adminAuth,
+  requireAnyAdminPermission(["banners", "content"]),
+  async (_request, response) => {
+    try {
+      response.json(
+        await data.landingFaqs.find().sort({ sortOrder: 1, createdAt: 1 }).toArray()
+      );
+    } catch (error) {
+      handleError(error, response);
+    }
+  }
+);
+
+app.post(
+  "/api/admin/faqs",
+  adminAuth,
+  requireAnyAdminPermission(["banners", "content"]),
+  async (request, response) => {
+    try {
+      const input = landingFaqSchema.parse(request.body);
+      const now = new Date();
+      const duplicate = await data.landingFaqs.findOne({ question: input.question });
+      if (duplicate) throw new ApiError(409, "An FAQ with this question already exists.");
+      const faq = {
+        _id: new ObjectId(),
+        ...input,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await data.landingFaqs.insertOne(faq);
+      response.status(201).json(faq);
+    } catch (error) {
+      handleError(error, response);
+    }
+  }
+);
+
+app.patch(
+  "/api/admin/faqs/:id",
+  adminAuth,
+  requireAnyAdminPermission(["banners", "content"]),
+  async (request, response) => {
+    try {
+      const id = new ObjectId(objectIdSchema.parse(request.params.id));
+      const input = landingFaqSchema.partial().parse(request.body);
+      const existing = await data.landingFaqs.findOne({ _id: id });
+      if (!existing) throw new ApiError(404, "FAQ not found.");
+      if (input.question && input.question !== existing.question) {
+        const duplicate = await data.landingFaqs.findOne({ question: input.question });
+        if (duplicate && !duplicate._id.equals(id)) {
+          throw new ApiError(409, "An FAQ with this question already exists.");
+        }
+      }
+      response.json(
+        await data.landingFaqs.findOneAndUpdate(
+          { _id: id },
+          { $set: { ...input, updatedAt: new Date() } },
+          { returnDocument: "after" }
+        )
+      );
+    } catch (error) {
+      handleError(error, response);
+    }
+  }
+);
+
+app.delete(
+  "/api/admin/faqs/:id",
+  adminAuth,
+  requireAnyAdminPermission(["banners", "content"]),
+  async (request, response) => {
+    try {
+      const id = new ObjectId(objectIdSchema.parse(request.params.id));
+      const result = await data.landingFaqs.deleteOne({ _id: id });
+      if (result.deletedCount === 0) throw new ApiError(404, "FAQ not found.");
+      response.status(204).end();
+    } catch (error) {
+      handleError(error, response);
+    }
+  }
+);
 
 app.get("/api/banners", async (_request, response) => {
   try {
@@ -3339,6 +3599,7 @@ const MASTER_RESET_TABLES = [
   "user_fcm_tokens",
   "notifications",
   "banners",
+  "landing_faqs",
   "app_settings",
   "password_reset_challenges",
   "registration_challenges",

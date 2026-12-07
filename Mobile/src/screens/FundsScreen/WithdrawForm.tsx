@@ -21,6 +21,8 @@ interface WithdrawFormProps {
   balanceRupees: number;
   bankDetails: BankDetails;
   withdrawTerms?: readonly string[];
+  minWithdrawRupees?: number;
+  maxWithdrawRupees?: number;
   onSubmit: (amount: number, method: WithdrawMethod) => Promise<void> | void;
   onDecline: () => void;
   onSupportPress: () => void;
@@ -34,6 +36,8 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
   balanceRupees,
   bankDetails,
   withdrawTerms,
+  minWithdrawRupees = MIN_WITHDRAW_RUPEES,
+  maxWithdrawRupees = MAX_WITHDRAW_RUPEES,
   onSubmit,
   onDecline,
   onSupportPress,
@@ -45,6 +49,12 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
   const [amountText, setAmountText] = useState('');
   const [method, setMethod] = useState<WithdrawMethod | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const minimumWithdrawRupees =
+    minWithdrawRupees > 0 ? minWithdrawRupees : MIN_WITHDRAW_RUPEES;
+  const maximumWithdrawRupees = Math.max(
+    minimumWithdrawRupees,
+    maxWithdrawRupees > 0 ? maxWithdrawRupees : MAX_WITHDRAW_RUPEES,
+  );
 
   useEffect(() => {
     if (!upiWithdrawEnabled && method === 'upi') {
@@ -57,11 +67,11 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
     : ['bank'];
 
   const validate = (amount: number): string | null => {
-    if (!Number.isInteger(amount) || amount < MIN_WITHDRAW_RUPEES) {
-      return `Minimum withdrawal amount is ₹${MIN_WITHDRAW_RUPEES}.`;
+    if (!Number.isInteger(amount) || amount < minimumWithdrawRupees) {
+      return `Minimum withdrawal amount is ₹${minimumWithdrawRupees}.`;
     }
-    if (amount > MAX_WITHDRAW_RUPEES) {
-      return `Maximum withdrawal amount is ₹${MAX_WITHDRAW_RUPEES}.`;
+    if (amount > maximumWithdrawRupees) {
+      return `Maximum withdrawal amount is ₹${maximumWithdrawRupees}.`;
     }
     if (amount > balanceRupees) {
       return 'Insufficient wallet balance.';
@@ -120,6 +130,7 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
           onChangeText={value => {
             setAmountText(value.replace(/\D/g, ''));
           }}
+          placeholder={`Enter Amount (Min ₹${minimumWithdrawRupees})`}
           icon="cash-minus"
           maxLength={7}
         />

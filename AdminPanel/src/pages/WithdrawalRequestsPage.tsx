@@ -31,8 +31,8 @@ export function WithdrawalRequestsPage({
   ): Promise<void> => {
     const promptLabel =
       action === "accept"
-        ? `Approve withdrawal of ${rupees(item.amountPaise)} for ${item.userName}? This will deduct the amount from their wallet.`
-        : `Reject withdrawal of ${rupees(item.amountPaise)} for ${item.userName}?`;
+        ? `Approve withdrawal of ${rupees(item.amountPaise)} for ${item.userName}?`
+        : `Reject withdrawal of ${rupees(item.amountPaise)} for ${item.userName}? Any held amount will be refunded to their wallet.`;
     if (!window.confirm(promptLabel)) return;
     const note =
       action === "reject"
