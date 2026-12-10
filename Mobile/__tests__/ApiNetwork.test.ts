@@ -1,4 +1,5 @@
 import {
+  fetchMyBetsPage,
   loadAccount,
   loginPlayer,
   saveProfile,
@@ -231,7 +232,7 @@ test('clears session and triggers onSessionExpired when refresh token is rejecte
 test('preserves bet marketName for inactive markets and maps admin deposit/withdrawal limits', async () => {
   globalThis.fetch = jest.fn((input: RequestInfo | URL) => {
     const url = String(input);
-    const payload: unknown = url.endsWith('/me/bets')
+    const payload: unknown = url.includes('/me/bets')
       ? [
           {
             _id: 'bet-1',
@@ -275,4 +276,49 @@ test('preserves bet marketName for inactive markets and maps admin deposit/withd
     minWithdrawRupees: 250,
     maxWithdrawRupees: 10000,
   });
+});
+
+test('fetches paginated /me/bets pages smoothly', async () => {
+  globalThis.fetch = jest.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    expect(url).toContain('/me/bets?page=2&limit=50');
+    return Promise.resolve({
+      status: 200,
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          items: [
+            {
+              _id: 'bet-page-2',
+              marketId: 'kalyan',
+              marketName: 'KALYAN',
+              date: '2026-11-28',
+              request: { game: 'sd', side: 'open', digit: '5', stakePaise: 2000 },
+              createdAt: '2026-11-28T10:00:00.000Z',
+              slips: [
+                {
+                  slip: { type: 'digit', side: 'open', digit: '5' },
+                  status: 'pending',
+                  stakePaise: 2000,
+                  winningPaise: 0,
+                  lockedRate: { numerator: 95, denominator: 10 },
+                },
+              ],
+            },
+          ],
+          total: 51,
+          page: 2,
+          limit: 50,
+          totalPages: 2,
+          hasMore: false,
+        }),
+    } as Response);
+  }) as typeof fetch;
+
+  const page2 = await fetchMyBetsPage('token', 2, 50);
+  expect(page2.page).toBe(2);
+  expect(page2.total).toBe(51);
+  expect(page2.hasMore).toBe(false);
+  expect(page2.bids).toHaveLength(1);
+  expect(page2.bids[0].marketName).toBe('KALYAN');
 });

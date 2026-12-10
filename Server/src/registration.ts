@@ -19,6 +19,9 @@ interface ChallengeRow extends RowDataPacket {
   attempts: number;
 }
 
+const MAX_PLAYER_REGISTRATIONS = 10;
+const PLAYER_REGISTRATION_LOCK = "royalclub:player_registration_limit";
+
 const otpHash = (id: string, otp: string): Buffer =>
   createHmac("sha256", process.env.JWT_SECRET ?? "")
     .update(`registration:${id}:${otp}`)
@@ -27,6 +30,11 @@ const otpHash = (id: string, otp: string): Buffer =>
 export async function startRegistration(input: Registration, sendOtp: SendOtp = sendRenflairOtp): Promise<string> {
   if (await collections().users.findOne({ phone: input.phone, role: "player" }))
     throw new ApiError(409, "Mobile number is already registered.");
+  if (
+    await collections().users.countDocuments({ role: "player" }) >=
+    MAX_PLAYER_REGISTRATIONS
+  )
+    throw new ApiError(409, "The app has reached its limit of 10 registered users.");
   const passwordHash = await hashPassword(input.password);
   const otp = String(randomInt(0, 10_000)).padStart(4, "0");
   const id = new ObjectId().toHexString();
@@ -63,33 +71,53 @@ export async function startRegistration(input: Registration, sendOtp: SendOtp = 
 }
 
 export async function verifyRegistration(challengeId: string, otp: string): Promise<{ token: string; user: User }> {
-  const outcome = await client.withSession(async session => session.withTransaction(async () => {
-    const [rows] = await session.connection.execute<ChallengeRow[]>(
-      "SELECT * FROM registration_challenges WHERE id = ? FOR UPDATE", [challengeId]
+  const outcome = await client.withSession(async session => {
+    const [lockRows] = await session.connection.execute<RowDataPacket[]>(
+      "SELECT GET_LOCK(?, 10) AS acquired",
+      [PLAYER_REGISTRATION_LOCK]
     );
-    const challenge = rows[0];
-    if (!challenge || new Date(challenge.expires_at).getTime() <= Date.now())
-      throw new ApiError(400, "Code expired. Request a new one.");
-    if (challenge.attempts >= 5) throw new ApiError(429, "Too many attempts. Request a new code.");
-    const valid = timingSafeEqual(
-      Buffer.from(challenge.code_hash, "hex"), otpHash(challengeId, otp)
-    );
-    if (!valid) {
+    if (Number(lockRows[0]?.acquired) !== 1)
+      throw new ApiError(503, "Registration is busy. Please try again.");
+    try {
+      return await session.withTransaction(async () => {
+        const [rows] = await session.connection.execute<ChallengeRow[]>(
+          "SELECT * FROM registration_challenges WHERE id = ? FOR UPDATE", [challengeId]
+        );
+        const challenge = rows[0];
+        if (!challenge || new Date(challenge.expires_at).getTime() <= Date.now())
+          throw new ApiError(400, "Code expired. Request a new one.");
+        if (challenge.attempts >= 5) throw new ApiError(429, "Too many attempts. Request a new code.");
+        const valid = timingSafeEqual(
+          Buffer.from(challenge.code_hash, "hex"), otpHash(challengeId, otp)
+        );
+        if (!valid) {
+          await session.connection.execute(
+            "UPDATE registration_challenges SET attempts = attempts + 1 WHERE id = ?", [challengeId]
+          );
+          return null;
+        }
+        const [countRows] = await session.connection.execute<RowDataPacket[]>(
+          "SELECT COUNT(*) AS total FROM users WHERE role = 'player'"
+        );
+        if (Number(countRows[0]?.total ?? 0) >= MAX_PLAYER_REGISTRATIONS)
+          throw new ApiError(409, "The app has reached its limit of 10 registered users.");
+        const user: User = {
+          _id: new ObjectId(), name: challenge.name, phone: challenge.phone,
+          referralCode: randomBytes(8).toString("hex").toUpperCase(),
+          passwordHash: challenge.password_hash, passwordVersion: 0,
+          role: "player", disabled: false, balancePaise: 0, createdAt: new Date(),
+        };
+        await collections().users.insertOne(user, { session });
+        await session.connection.execute("DELETE FROM registration_challenges WHERE id = ?", [challengeId]);
+        return user;
+      });
+    } finally {
       await session.connection.execute(
-        "UPDATE registration_challenges SET attempts = attempts + 1 WHERE id = ?", [challengeId]
+        "SELECT RELEASE_LOCK(?)",
+        [PLAYER_REGISTRATION_LOCK]
       );
-      return null;
     }
-    const user: User = {
-      _id: new ObjectId(), name: challenge.name, phone: challenge.phone,
-      referralCode: randomBytes(8).toString("hex").toUpperCase(),
-      passwordHash: challenge.password_hash, passwordVersion: 0,
-      role: "player", disabled: false, balancePaise: 0, createdAt: new Date(),
-    };
-    await collections().users.insertOne(user, { session });
-    await session.connection.execute("DELETE FROM registration_challenges WHERE id = ?", [challengeId]);
-    return user;
-  }));
+  });
   if (!outcome) throw new ApiError(400, "Incorrect verification code.");
   return { token: await issueToken(outcome), user: outcome };
 }

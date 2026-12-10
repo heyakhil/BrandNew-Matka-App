@@ -490,12 +490,12 @@ export function DeclareResultPage({
                 >
                   Revert
                 </Button>
-                <Button
+                {/* <Button
                   disabled={day.cancelled}
                   onClick={() => void cancel(day)}
                 >
                   Cancel
-                </Button>
+                </Button> */}
               </td>
               <td>
                 {day.createdAt

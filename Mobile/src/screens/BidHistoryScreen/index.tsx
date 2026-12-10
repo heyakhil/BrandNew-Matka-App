@@ -7,6 +7,9 @@ import type { BidRecord } from '../../types/matka';
 
 interface BidHistoryScreenProps {
   bids: BidRecord[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => Promise<void> | void;
   onBack?: () => void;
 }
 
@@ -19,6 +22,9 @@ function formatShortBidId(id: string): string {
 
 export const BidHistoryScreen: React.FC<BidHistoryScreenProps> = ({
   bids,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onBack,
 }) => {
   const [filterOpen, setFilterOpen] = useState(false);
@@ -37,6 +43,18 @@ export const BidHistoryScreen: React.FC<BidHistoryScreenProps> = ({
   );
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
+  const canGoNext = safePage < totalPages - 1 || (hasMore && Boolean(onLoadMore));
+
+  const handleNext = async (): Promise<void> => {
+    if (safePage < totalPages - 1) {
+      setPage(safePage + 1);
+      return;
+    }
+    if (hasMore && onLoadMore && !loadingMore) {
+      await onLoadMore();
+      setPage(safePage + 1);
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -108,14 +126,16 @@ export const BidHistoryScreen: React.FC<BidHistoryScreenProps> = ({
         />
         <View style={styles.pageCount}>
           <Text style={styles.pageCountText}>
-            ({safePage + 1}/{totalPages})
+            ({safePage + 1}/{totalPages}{hasMore ? '+' : ''})
           </Text>
         </View>
         <GradientButton
-          label="NEXT"
+          label={loadingMore ? 'LOADING...' : 'NEXT'}
           fontSize={13}
-          disabled={safePage >= totalPages - 1}
-          onPress={() => setPage(safePage + 1)}
+          disabled={!canGoNext || loadingMore}
+          onPress={() => {
+            void handleNext();
+          }}
           style={styles.pageButton}
         />
       </View>

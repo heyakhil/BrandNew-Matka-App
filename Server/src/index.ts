@@ -719,13 +719,33 @@ app.post("/api/bets/batch", playerAuth, async (request, response) => {
   }
 });
 
-app.get("/api/me/bets", playerAuth, async (_request, response) => {
+app.get("/api/me/bets", playerAuth, async (request, response) => {
   try {
-    const bets = await data.bets
-      .find({ userId: currentUser(response)._id })
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .toArray();
+    const userId = currentUser(response)._id;
+    const isPaginated =
+      request.query.page !== undefined || request.query.limit !== undefined;
+    const page = Math.max(
+      1,
+      Math.min(100000, Number(request.query.page) || 1)
+    );
+    const limit = Math.max(
+      1,
+      Math.min(200, Number(request.query.limit) || 50)
+    );
+    const skip = (page - 1) * limit;
+
+    const [bets, total] = await Promise.all([
+      isPaginated
+        ? data.bets
+            .find({ userId })
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .toArray()
+        : data.bets.find({ userId }).sort({ createdAt: -1 }).toArray(),
+      isPaginated ? data.bets.countDocuments({ userId }) : Promise.resolve(0),
+    ]);
+
     const marketIds = [
       ...new Set(bets.map((bet) => bet.marketId.toHexString())),
     ]
@@ -738,13 +758,24 @@ app.get("/api/me/bets", playerAuth, async (_request, response) => {
     const marketNameById = new Map(
       markets.map((market) => [market._id.toHexString(), market.name])
     );
-    response.json(
-      bets.map((bet) => ({
-        ...bet,
-        marketName:
-          marketNameById.get(bet.marketId.toHexString()) ?? "Market",
-      }))
-    );
+    const items = bets.map((bet) => ({
+      ...bet,
+      marketName: marketNameById.get(bet.marketId.toHexString()) ?? "Market",
+    }));
+
+    if (isPaginated) {
+      response.json({
+        items,
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        hasMore: skip + items.length < total,
+      });
+      return;
+    }
+
+    response.json(items);
   } catch (error) {
     handleError(error, response);
   }

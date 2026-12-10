@@ -80,6 +80,7 @@ import {
   createPay0Payment,
   fetchAppSettings,
   fetchBanners,
+  fetchMyBetsPage,
   getPay0PaymentStatus,
   loadAccount,
   refreshAccessToken,
@@ -193,6 +194,9 @@ export function AppShell({
     live ? [] : sortMarketsByOpenTime(INITIAL_MARKETS),
   );
   const [bids, setBids] = useState<BidRecord[]>([]);
+  const [bidsPage, setBidsPage] = useState(1);
+  const [bidsHasMore, setBidsHasMore] = useState(false);
+  const [bidsLoadingMore, setBidsLoadingMore] = useState(false);
   const [banners, setBanners] = useState<PromoBanner[]>([]);
   const [bannersLoading, setBannersLoading] = useState<boolean>(live);
   const [transactions, setTransactions] =
@@ -287,6 +291,8 @@ export function AppShell({
       setMarkets(sortMarketsByOpenTime(account.markets));
       if (account.banners) setBanners(account.banners);
       setBids(account.bids);
+      setBidsPage(account.bidsPage ?? 1);
+      setBidsHasMore(Boolean(account.bidsHasMore));
       setTransactions(account.transactions);
       setBalanceRupees(account.balanceRupees);
       setProfile(account.profile);
@@ -821,10 +827,39 @@ export function AppShell({
     }
   };
 
+  const loadMoreBids = useCallback(async (): Promise<void> => {
+    if (!session || !bidsHasMore || bidsLoadingMore) return;
+    setBidsLoadingMore(true);
+    try {
+      const nextPage = bidsPage + 1;
+      const marketNames = new Map(markets.map(m => [m.id, m.name]));
+      const result = await fetchMyBetsPage(session.token, nextPage, 50, marketNames);
+      setBids(prev => {
+        const seen = new Set(prev.map(b => b.id));
+        const uniqueNew = result.bids.filter(b => !seen.has(b.id));
+        return [...prev, ...uniqueNew];
+      });
+      setBidsPage(result.page);
+      setBidsHasMore(result.hasMore);
+    } catch {
+      // Keep already loaded bids visible if loading the next page fails.
+    } finally {
+      setBidsLoadingMore(false);
+    }
+  }, [session, bidsHasMore, bidsLoadingMore, bidsPage, markets]);
+
   const renderBidsScreen = (): React.ReactNode => {
     switch (bidsSubView) {
       case 'bidHistory':
-        return <BidHistoryScreen bids={bids} onBack={() => setBidsSubView('menu')} />;
+        return (
+          <BidHistoryScreen
+            bids={bids}
+            hasMore={bidsHasMore}
+            loadingMore={bidsLoadingMore}
+            onLoadMore={loadMoreBids}
+            onBack={() => setBidsSubView('menu')}
+          />
+        );
       case 'gameResults':
         return (
           <GameResultScreen

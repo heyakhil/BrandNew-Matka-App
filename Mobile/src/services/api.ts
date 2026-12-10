@@ -411,12 +411,105 @@ export async function fetchBanners(): Promise<PromoBanner[]> {
   }
 }
 
+export interface PaginatedBetsResponse {
+  items: BetResponse[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  hasMore: boolean;
+}
+
+const DEFAULT_BETS_PAGE_SIZE = 50;
+
+function mapBetRows(
+  betRows: BetResponse[],
+  nameById: Map<string, string>,
+): BidRecord[] {
+  return betRows.flatMap(bet =>
+    bet.slips.map((priced, index) => ({
+      id: `${bet._id}-${index}`,
+      marketId: bet.marketId,
+      marketName: bet.marketName?.trim() || nameById.get(bet.marketId) || 'Market',
+      gameCode: codeByGame[bet.request.game],
+      gameName:
+        MARKET_GAME_OPTIONS.find(
+          game => game.id === codeByGame[bet.request.game],
+        )?.title ?? bet.request.game,
+      side: 'side' in priced.slip ? priced.slip.side : 'full',
+      number: slipNumber(priced.slip),
+      stakeRupees: priced.stakePaise / 100,
+      potentialWinRupees:
+        priced.winningPaise > 0
+          ? priced.winningPaise / 100
+          : (priced.stakePaise * priced.lockedRate.numerator) /
+            priced.lockedRate.denominator /
+            100,
+      dateLabel: bet.date,
+      timeLabel: new Date(bet.createdAt).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      status:
+        priced.status === 'won'
+          ? 'Won'
+          : priced.status === 'lost'
+          ? 'Lost'
+          : priced.status === 'refunded'
+          ? 'Refunded'
+          : 'Pending',
+    })),
+  );
+}
+
+export async function fetchMyBetsPage(
+  token: string,
+  page = 1,
+  limit = DEFAULT_BETS_PAGE_SIZE,
+  nameById: Map<string, string> = new Map(),
+): Promise<{
+  bids: BidRecord[];
+  page: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+}> {
+  try {
+    const payload = await request<PaginatedBetsResponse | BetResponse[]>(
+      `/me/bets?page=${page}&limit=${limit}`,
+      token,
+    );
+    if (Array.isArray(payload)) {
+      const bids = mapBetRows(payload, nameById);
+      return {
+        bids,
+        page,
+        total: payload.length,
+        totalPages: 1,
+        hasMore: false,
+      };
+    }
+    const rows = Array.isArray(payload.items) ? payload.items : [];
+    return {
+      bids: mapBetRows(rows, nameById),
+      page: payload.page ?? page,
+      total: payload.total ?? rows.length,
+      totalPages: payload.totalPages ?? 1,
+      hasMore: Boolean(payload.hasMore),
+    };
+  } catch (error) {
+    throw requestError(error);
+  }
+}
+
 export async function loadAccount(
   token: string,
 ): Promise<{
   markets: MarketItem[];
   banners?: PromoBanner[];
   bids: BidRecord[];
+  bidsPage?: number;
+  bidsHasMore?: boolean;
   transactions: WalletTransaction[];
   balanceRupees: number;
   profile: UserProfile;
@@ -441,9 +534,12 @@ export async function loadAccount(
   limits?: FundLimits;
 }> {
   try {
-    const [marketRows, betRows, entries, withdrawalRows, user, settings, banners] = await Promise.all([
+    const [marketRows, betPayload, entries, withdrawalRows, user, settings, banners] = await Promise.all([
       request<MarketResponse[]>('/markets'),
-      request<BetResponse[]>('/me/bets', token),
+      request<PaginatedBetsResponse | BetResponse[]>(
+        `/me/bets?page=1&limit=${DEFAULT_BETS_PAGE_SIZE}`,
+        token,
+      ),
       request<EntryResponse[]>('/me/passbook', token),
       request<WithdrawalRequestResponse[]>('/me/withdrawals', token).catch(() => []),
       request<{
@@ -485,40 +581,16 @@ export async function loadAccount(
       })),
     );
     const nameById = new Map(markets.map(market => [market.id, market.name]));
-    const bids: BidRecord[] = betRows.flatMap(bet =>
-      bet.slips.map((priced, index) => ({
-        id: `${bet._id}-${index}`,
-        marketId: bet.marketId,
-        marketName: bet.marketName?.trim() || nameById.get(bet.marketId) || 'Market',
-        gameCode: codeByGame[bet.request.game],
-        gameName:
-          MARKET_GAME_OPTIONS.find(
-            game => game.id === codeByGame[bet.request.game],
-          )?.title ?? bet.request.game,
-        side: 'side' in priced.slip ? priced.slip.side : 'full',
-        number: slipNumber(priced.slip),
-        stakeRupees: priced.stakePaise / 100,
-        potentialWinRupees:
-          priced.winningPaise > 0
-            ? priced.winningPaise / 100
-            : (priced.stakePaise * priced.lockedRate.numerator) /
-              priced.lockedRate.denominator /
-              100,
-        dateLabel: bet.date,
-        timeLabel: new Date(bet.createdAt).toLocaleTimeString('en-IN', {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        status:
-          priced.status === 'won'
-            ? 'Won'
-            : priced.status === 'lost'
-            ? 'Lost'
-            : priced.status === 'refunded'
-            ? 'Refunded'
-            : 'Pending',
-      })),
-    );
+    const betRows = Array.isArray(betPayload)
+      ? betPayload
+      : Array.isArray(betPayload.items)
+      ? betPayload.items
+      : [];
+    const bidsPage = Array.isArray(betPayload) ? 1 : betPayload.page ?? 1;
+    const bidsHasMore = Array.isArray(betPayload)
+      ? false
+      : Boolean(betPayload.hasMore);
+    const bids: BidRecord[] = mapBetRows(betRows, nameById);
     const withdrawalById = new Map(
       withdrawalRows.map(item => [item._id, item]),
     );
@@ -589,6 +661,8 @@ export async function loadAccount(
       markets,
       banners,
       bids,
+      bidsPage,
+      bidsHasMore,
       transactions,
       balanceRupees: user.balancePaise / 100,
       referralCode: user.referralCode,

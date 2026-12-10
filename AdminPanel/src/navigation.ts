@@ -114,11 +114,11 @@ export const navGroups: NavGroup[] = [
         label: "Notifications",
         anyPermissions: ["notifications", "content"],
       },
-      {
-        id: "appUpdate",
-        label: "App Update (APK)",
-        anyPermissions: ["appUpdate", "content"],
-      },
+      // {
+      //   id: "appUpdate",
+      //   label: "App Update (APK)",
+      //   anyPermissions: ["appUpdate", "content"],
+      // },
     ],
   },
   {
