@@ -401,6 +401,7 @@ export interface ResultWinnerPreview {
   totalBiddingPaise: number;
   totalWinningPaise: number;
   winners: Winner[];
+  requiresOpenPanna: boolean;
 }
 
 export interface PanaChartCell {
@@ -435,6 +436,7 @@ export interface MarketRecordItem {
   slipType: string;
   editable: boolean;
   editValue: string;
+  editHint?: string;
   amountPaise: number;
   winningPaise: number | null;
   status: string;

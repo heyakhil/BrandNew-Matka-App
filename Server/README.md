@@ -21,6 +21,10 @@ The API listens on port 4000 by default. The admin panel expects `ADMIN_ORIGIN=h
 
 Money is stored as integer paise. Each bet batch, wallet debit, result settlement, reversal, and refund runs in a MySQL transaction. Market results are derived from pannas through `packages/matka-rules`; admins never enter a jodi. A repeated declaration is a no-op; a correction requires a reversal first.
 
+The result winner preview calculates the selected draw from the entered panna and each slip's locked rate without declaring a result or changing wallets. If the open result is unavailable, a close preview includes only close single and panna slips; jodi and sangam outcomes remain unknown. Total bidding includes all non-refunded slips for the market day.
+
+Admins can edit pending market-record slips, including both sangam variants and full sangam, without changing their stake or locked rate. As with other pending slips, edits are allowed until settlement, including after the open result.
+
 Pay0 deposits require `PAY0_USER_TOKEN`, `PAY0_SECRET`, and an HTTPS
 `PUBLIC_API_URL` reachable by Pay0 (including the `/api` suffix). Keep both
 Pay0 credentials only in `Server/.env`; never expose them to mobile builds. The

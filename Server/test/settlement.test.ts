@@ -4,10 +4,12 @@ import { randomInt } from "node:crypto";
 import { test } from "node:test";
 import { ObjectId } from "../src/id.ts";
 import {
+  acceptBet,
   DEFAULT_RATE_CARD,
   DEFAULT_STAKE_LIMITS,
+  type BetRequest,
 } from "../src/matka-rules/index.ts";
-import type { Market, User } from "../src/db.ts";
+import type { Bet, Market, User } from "../src/db.ts";
 
 test(
   "bet, declaration, duplicate, reversal, correction and cancellation keep the wallet exact",
@@ -168,6 +170,123 @@ test(
             headers: { Cookie: cookie },
           });
           assert.equal(session.status, 200);
+          await context.test("winner preview projects an undeclared result without changing settlement", async () => {
+            const previewMarket: Market = {
+              ...market,
+              _id: new ObjectId(),
+              slug: `preview-test-${suffix}`,
+            };
+            const previewBets = bets.map((bet) => ({
+              ...bet,
+              _id: new ObjectId(),
+              marketId: previewMarket._id,
+              slips: bet.slips.map((slip) => ({
+                ...slip,
+                status: "pending" as const,
+                winningPaise: 0,
+              })),
+            }));
+            await data.markets.insertOne(previewMarket);
+            await data.bets.insertMany(previewBets);
+            try {
+              const params = new URLSearchParams({
+                marketId: previewMarket._id.toHexString(),
+                date,
+                side: "open",
+                panna: "974",
+              });
+              const url = `${api}/admin/results/winners-preview?${params}`;
+              assert.equal((await fetch(url)).status, 401);
+              const previewResponse = await fetch(url, { headers: { Cookie: cookie } });
+              assert.equal(previewResponse.status, 200);
+              const preview = await previewResponse.json() as {
+                totalBiddingPaise: number;
+                totalWinningPaise: number;
+                winners: Array<{ winningPaise: number }>;
+              };
+              assert.equal(preview.totalBiddingPaise, 20_000);
+              assert.equal(preview.totalWinningPaise, 95_000);
+              assert.deepEqual(preview.winners.map((winner) => winner.winningPaise), [95_000]);
+              assert.equal(await data.days.findOne({ marketId: previewMarket._id, date }), null);
+              const unchanged = await data.bets.find({ marketId: previewMarket._id }).toArray();
+              assert.ok(unchanged.every((bet) =>
+                bet.slips.every((slip) => slip.status === "pending" && slip.winningPaise === 0)
+              ));
+              assert.equal((await data.users.findOne({ _id: user._id }))?.balancePaise, 175_000);
+              params.set("side", "close");
+              params.set("panna", "994");
+              const closeResponse = await fetch(`${api}/admin/results/winners-preview?${params}`, {
+                headers: { Cookie: cookie },
+              });
+              assert.equal(closeResponse.status, 200);
+              const closePreview = await closeResponse.json() as {
+                totalWinningPaise: number;
+                requiresOpenPanna: boolean;
+              };
+              assert.equal(closePreview.totalWinningPaise, 0);
+              assert.equal(closePreview.requiresOpenPanna, true);
+            } finally {
+              await data.bets.deleteMany({ marketId: previewMarket._id });
+              await data.days.deleteMany({ marketId: previewMarket._id });
+              await data.markets.deleteOne({ _id: previewMarket._id });
+            }
+          });
+          await context.test("pending sangam records can be edited without changing their locked rates", async () => {
+            const requests: BetRequest[] = [
+              { game: "halfSangam", variant: "openAnkClosePanna", ank: 7, panna: "123", stakePaise: 1000 },
+              { game: "halfSangam", variant: "openPannaCloseAnk", ank: 7, panna: "123", stakePaise: 1000 },
+              { game: "fullSangam", openPanna: "123", closePanna: "456", stakePaise: 1000 },
+            ];
+            const sangamBets: Bet[] = requests.map((request) => {
+              const accepted = acceptBet("preOpen", request, DEFAULT_RATE_CARD, DEFAULT_STAKE_LIMITS);
+              return {
+                _id: new ObjectId(), userId: user._id, marketId: market._id, date, request,
+                totalStakePaise: accepted.totalStakePaise, createdAt: new Date(),
+                slips: accepted.slips.map((slip) => ({ ...slip, status: "pending", winningPaise: 0 })),
+              };
+            });
+            await data.bets.insertMany(sangamBets);
+            try {
+              const values = ["0994", "9742", "974994"];
+              const displayed = ["0499", "4792", "479499"];
+              for (const [index, bet] of sangamBets.entries()) {
+                const recordsUrl = `${api}/admin/market/records?search=${bet._id.toHexString()}`;
+                const beforeResponse: Response = await fetch(recordsUrl, { headers: { Cookie: cookie } });
+                assert.equal(beforeResponse.status, 200);
+                const before = await beforeResponse.json() as { rows: Array<{ editable: boolean; editValue: string }> };
+                assert.equal(before.rows.length, 1);
+                assert.equal(before.rows[0].editable, true);
+                const updateUrl = `${api}/admin/market/records/${bet._id.toHexString()}/0`;
+                const update = async (value: string): Promise<Response> => {
+                  try {
+                    return await fetch(updateUrl, {
+                      method: "PATCH",
+                      headers: { Cookie: cookie, Origin: "http://localhost:5173", "Content-Type": "application/json" },
+                      body: JSON.stringify({ value }),
+                    });
+                  } catch (error) {
+                    throw error;
+                  }
+                };
+                assert.equal((await update("12")).status, 400);
+                assert.equal((await update(values[index])).status, 204);
+                const updated = await data.bets.findOne({ _id: bet._id });
+                assert.ok(updated);
+                assert.deepEqual(updated.slips[0].lockedRate, bet.slips[0].lockedRate);
+                assert.equal(updated.slips[0].stakePaise, bet.slips[0].stakePaise);
+                const afterResponse = await fetch(recordsUrl, { headers: { Cookie: cookie } });
+                const after = await afterResponse.json() as { rows: Array<{ editValue: string }> };
+                assert.equal(after.rows[0].editValue, displayed[index]);
+                await data.bets.updateOne(
+                  { _id: bet._id },
+                  { $set: { slips: updated.slips.map((slip) => ({ ...slip, status: "won" })) } }
+                );
+                assert.equal((await update(values[index])).status, 409);
+              }
+            } finally {
+              for (const bet of sangamBets) await data.bets.deleteOne({ _id: bet._id });
+            }
+          });
           await context.test("market deletion requires admin access and preserves market history", async () => {
             try {
               const emptyMarket: Market = {

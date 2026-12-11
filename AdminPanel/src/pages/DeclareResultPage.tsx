@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -66,6 +67,7 @@ export function DeclareResultPage({
     useState<ResultWinnerPreview | null>(null);
   const [showingWinners, setShowingWinners] = useState(false);
   const [loadingWinners, setLoadingWinners] = useState(false);
+  const previewRequestId = useRef(0);
 
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -82,6 +84,20 @@ export function DeclareResultPage({
         : "",
     [panna]
   );
+
+  const clearWinnerPreview = useCallback((): void => {
+    previewRequestId.current += 1;
+    setWinnerPreview(null);
+    setShowingWinners(false);
+    setLoadingWinners(false);
+  }, []);
+
+  useEffect(() => {
+    clearWinnerPreview();
+    return () => {
+      previewRequestId.current += 1;
+    };
+  }, [selectedMarketId, date, clearWinnerPreview]);
 
   const loadDateStatus = useCallback(async (): Promise<void> => {
     try {
@@ -164,8 +180,7 @@ export function DeclareResultPage({
           : `Declared ${result.line}.`
       );
       setPanna("");
-      setWinnerPreview(null);
-      setShowingWinners(false);
+      clearWinnerPreview();
       await Promise.all([loadDateStatus(), loadPreviousResults()]);
     } catch (cause) {
       onError(cause);
@@ -177,21 +192,32 @@ export function DeclareResultPage({
       onError(new Error("Create a market first."));
       return;
     }
+    if (!/^\d{3}$/.test(panna)) {
+      onError(new Error("Enter exactly three digits."));
+      return;
+    }
+    const requestId = ++previewRequestId.current;
+    setWinnerPreview(null);
+    setShowingWinners(false);
     setLoadingWinners(true);
     try {
       const params = new URLSearchParams({
         marketId: selectedMarketId,
         date,
+        side,
+        panna,
       });
       const preview = await api<ResultWinnerPreview>(
         `/admin/results/winners-preview?${params.toString()}`
       );
-      setWinnerPreview(preview);
-      setShowingWinners(true);
+      if (requestId === previewRequestId.current) {
+        setWinnerPreview(preview);
+        setShowingWinners(true);
+      }
     } catch (cause) {
-      onError(cause);
+      if (requestId === previewRequestId.current) onError(cause);
     } finally {
-      setLoadingWinners(false);
+      if (requestId === previewRequestId.current) setLoadingWinners(false);
     }
   }
 
@@ -215,8 +241,7 @@ export function DeclareResultPage({
           side: targetSide,
         }),
       });
-      setWinnerPreview(null);
-      setShowingWinners(false);
+      clearWinnerPreview();
       await Promise.all([loadDateStatus(), loadPreviousResults()]);
       onChanged("Result reverted.");
     } catch (cause) {
@@ -233,8 +258,7 @@ export function DeclareResultPage({
         method: "POST",
         body: JSON.stringify({ marketId: day.marketId, date: day.date }),
       });
-      setWinnerPreview(null);
-      setShowingWinners(false);
+      clearWinnerPreview();
       await Promise.all([loadDateStatus(), loadPreviousResults()]);
       onChanged("Market day cancelled.");
     } catch (cause) {
@@ -321,8 +345,7 @@ export function DeclareResultPage({
             onChange={(event) => {
               setMarketId(event.target.value);
               setDateOverride(null);
-              setWinnerPreview(null);
-              setShowingWinners(false);
+              clearWinnerPreview();
             }}
           >
             {markets.map((market) => (
@@ -338,14 +361,16 @@ export function DeclareResultPage({
             value={date}
             onChange={(event) => {
               setDateOverride(event.target.value);
-              setWinnerPreview(null);
-              setShowingWinners(false);
+              clearWinnerPreview();
             }}
           />
           <Select
             label="Draw"
             value={side}
-            onChange={(event) => setSide(event.target.value as "open" | "close")}
+            onChange={(event) => {
+              setSide(event.target.value as "open" | "close");
+              clearWinnerPreview();
+            }}
           >
             <option value="open">
               {selectedDay?.openPanna ? "✓ Open (Declared)" : "Open"}
@@ -361,7 +386,10 @@ export function DeclareResultPage({
             maxLength={3}
             required
             value={panna}
-            onChange={(event) => setPanna(event.target.value.replace(/\D/g, ""))}
+            onChange={(event) => {
+              setPanna(event.target.value.replace(/\D/g, ""));
+              clearWinnerPreview();
+            }}
           />
           <Input
             label="Jodi Digit"
@@ -389,14 +417,18 @@ export function DeclareResultPage({
       </Panel>
 
       {showingWinners && winnerPreview ? (
-        <Panel title="Winner Details">
+        <Panel title="Potential Winner Details">
+          <p>Preview for the selected draw and panna. No winnings have been credited by this preview.</p>
+          {winnerPreview.requiresOpenPanna ? (
+            <p>The open result is not declared. Jodi and sangam winners cannot be calculated yet, so this preview is incomplete.</p>
+          ) : null}
           <div className="winnerSummaryGrid">
             <div className="winnerSummaryCard">
               <span>Total Biding Amount</span>
               <strong>{rupees(winnerPreview.totalBiddingPaise)}</strong>
             </div>
             <div className="winnerSummaryCard">
-              <span>Total Winning Amount</span>
+              <span>Projected Winning Amount</span>
               <strong>{rupees(winnerPreview.totalWinningPaise)}</strong>
             </div>
           </div>
@@ -411,7 +443,7 @@ export function DeclareResultPage({
               "Created At",
             ]}
             isEmpty={winnerPreview.winners.length === 0}
-            emptyText="No winners found for this market and date."
+            emptyText="No winners found for the selected draw and panna."
           >
             {winnerPreview.winners.map((winner) => (
               <tr key={winner._id}>
@@ -426,7 +458,7 @@ export function DeclareResultPage({
                 <td>{rupees(winner.amountPaise ?? 0)}</td>
                 <td className="positive">{rupees(winner.winningPaise)}</td>
                 <td>
-                  <Badge>Won</Badge>
+                  <Badge>Potential win</Badge>
                 </td>
                 <td>
                   {winner.createdAt

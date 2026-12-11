@@ -8,6 +8,8 @@ The Android application ID and iOS bundle identifier are `com.mataka.royaclub`. 
 
 Copy `.env.example` to `.env` and set `API_URL` to your deployed HTTPS API before building a release, for example `API_URL=https://api.example.com/api`. Rebuild the native app after changing `.env`.
 
+Foreground push notifications use the native notification UI and respect device notification permissions and channel settings. Rebuild the native app after changing notification configuration or native code.
+
 ## Build a signed Android release APK
 
 Install Node.js 22.11+, JDK 17, and Android SDK platform/build tools 37.0.0 with NDK 27.1.12297006. Set `JAVA_HOME` and `ANDROID_HOME` to the JDK and SDK directories. From `Mobile` on Windows, run:

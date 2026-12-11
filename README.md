@@ -13,3 +13,7 @@ The AdminPanel groups dashboard, user and market management, results, reports,
 finance, content, and administration into submenus. It also manages app fund
 limits and bonuses, slider uploads, notifications, detailed transaction
 history, and permission-scoped sub-admin accounts.
+
+
+- remove 5 user register limit
+

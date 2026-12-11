@@ -49,7 +49,11 @@ function buildClipboardText(data: MarketDataResponse): string {
   const marketName =
     data.markets.find((market) => market._id === data.marketId)?.name ??
     "All markets";
-  const lines = [`Market: ${marketName}`, `Date: ${data.date}`];
+  const lines = [
+    `Market: ${marketName}`,
+    `Date: ${data.date}`,
+    `Market Time: ${data.side === "open" ? "Open" : "Close"}`,
+  ];
   let grandTotalPaise = 0;
 
   for (const { key, label } of COLUMN_DEFS) {

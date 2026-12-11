@@ -59,8 +59,10 @@ import {
   createWithdrawalRequest,
   declareResult,
   deleteMarket as deleteMarketRecord,
+  editSangamSlip,
   marketDate,
   placeBets,
+  previewResultBets,
   rejectWithdrawalRequest,
   reverseResult,
 } from "./game.ts";
@@ -1973,12 +1975,29 @@ app.get("/api/admin/results/winners-preview", adminAuth, requireAdminPermission(
       .object({
         marketId: objectIdSchema,
         date: dateSchema,
+        side: z.enum(["open", "close"]).optional(),
+        panna: z.string().regex(/^\d{3}$/).optional(),
+      })
+      .refine((value) => (value.side === undefined) === (value.panna === undefined), {
+        message: "Side and panna must be provided together.",
       })
       .parse(request.query);
+    const marketId = new ObjectId(query.marketId);
     const bets = await data.bets
-      .find({ marketId: new ObjectId(query.marketId), date: query.date })
+      .find({ marketId, date: query.date })
       .sort({ createdAt: -1 })
       .toArray();
+    const previewDay = query.side && query.panna
+      ? await data.days.findOne({ marketId, date: query.date })
+      : null;
+    const previewBets = query.side && query.panna
+      ? previewResultBets(
+          bets,
+          previewDay,
+          query.side,
+          query.panna
+        )
+      : bets;
     const totalBiddingPaise = bets.reduce(
       (total, bet) =>
         total +
@@ -1989,7 +2008,7 @@ app.get("/api/admin/results/winners-preview", adminAuth, requireAdminPermission(
         ),
       0
     );
-    const totalWinningPaise = bets.reduce(
+    const totalWinningPaise = previewBets.reduce(
       (total, bet) =>
         total +
         bet.slips.reduce((slipTotal, slip) => slipTotal + slip.winningPaise, 0),
@@ -1999,7 +2018,8 @@ app.get("/api/admin/results/winners-preview", adminAuth, requireAdminPermission(
     response.json({
       totalBiddingPaise,
       totalWinningPaise,
-      winners: await buildWinnerRows(bets),
+      winners: await buildWinnerRows(previewBets),
+      ...(query.side && { requiresOpenPanna: query.side === "close" && !previewDay?.openPanna }),
     });
   } catch (error) {
     handleError(error, response);
@@ -2065,6 +2085,7 @@ function formatSlipDisplay(slip: Slip): {
   numberLabel: string;
   editable: boolean;
   editValue: string;
+  editHint?: string;
 } {
   switch (slip.type) {
     case "single":
@@ -2099,15 +2120,23 @@ function formatSlipDisplay(slip: Slip): {
           slip.variant === "openAnkClosePanna"
             ? `${slip.ank}${slip.panna} (Half Sangam A)`
             : `${slip.panna}${slip.ank} (Half Sangam B)`,
-        editable: false,
-        editValue: "",
+        editable: true,
+        editValue:
+          slip.variant === "openAnkClosePanna"
+            ? `${slip.ank}${slip.panna}`
+            : `${slip.panna}${slip.ank}`,
+        editHint:
+          slip.variant === "openAnkClosePanna"
+            ? "Enter the open digit followed by the 3-digit close panna."
+            : "Enter the 3-digit open panna followed by the close digit.",
       };
     case "fullSangam":
       return {
         session: "",
         numberLabel: `${slip.openPanna}${slip.closePanna} (Full Sangam)`,
-        editable: false,
-        editValue: "",
+        editable: true,
+        editValue: `${slip.openPanna}${slip.closePanna}`,
+        editHint: "Enter the 3-digit open panna followed by the 3-digit close panna.",
       };
   }
 }
@@ -2264,6 +2293,7 @@ app.get(
             slipType: item.slip.type,
             editable: item.status === "pending" && info.editable,
             editValue: info.editValue,
+            editHint: info.editHint,
             amountPaise: item.stakePaise,
             winningPaise: item.status === "pending" ? null : item.winningPaise,
             status: item.status.toUpperCase(),
@@ -2338,7 +2368,7 @@ app.patch(
             }
             nextSlip = { ...target.slip, panna: normalized };
           } else {
-            throw new ApiError(400, "This slip type cannot be edited.");
+            nextSlip = editSangamSlip(target.slip, value);
           }
 
           const nextSlips = bet.slips.map((entry, idx) =>

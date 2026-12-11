@@ -231,7 +231,7 @@ export function MarketRecordsPage({
                 title={
                   row.editable
                     ? "Edit slip number"
-                    : "Only pending single/jodi/panna slips can be edited"
+                    : "Only pending slips can be edited"
                 }
                 onClick={() => openEdit(row)}
               >
@@ -258,10 +258,26 @@ export function MarketRecordsPage({
             <strong>{editing.marketName}</strong> • {editing.userName} (
             {editing.numberLabel})
           </p>
+          {editing.editHint ? <p>{editing.editHint}</p> : null}
           <form className="stack" onSubmit={(event) => void submitEdit(event)}>
             <Input
               label="New Number / Digit / Panna"
               required
+              inputMode="numeric"
+              pattern={
+                editing.slipType === "halfSangam"
+                  ? "[0-9]{4}"
+                  : editing.slipType === "fullSangam"
+                  ? "[0-9]{6}"
+                  : undefined
+              }
+              maxLength={
+                editing.slipType === "halfSangam"
+                  ? 4
+                  : editing.slipType === "fullSangam"
+                  ? 6
+                  : undefined
+              }
               value={editValue}
               onChange={(event) =>
                 setEditValue(event.target.value.replace(/\D/g, ""))

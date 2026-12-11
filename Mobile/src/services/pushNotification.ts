@@ -1,4 +1,4 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import {
   getMessaging,
   getToken,
@@ -12,8 +12,11 @@ import {
   type RemoteMessage,
   type Messaging,
 } from '@react-native-firebase/messaging';
-import { showMessage } from 'react-native-flash-message';
 import { registerFcmTokenApi, removeFcmTokenApi } from './api';
+
+type ForegroundPushNotificationModule = {
+  display: (title: string, body: string) => Promise<void>;
+};
 
 let activeAuthToken: string | null = null;
 let cachedFcmToken: string | null = null;
@@ -128,16 +131,22 @@ export async function initPushNotifications(
             if (remoteMessage.data?.type === 'app_update') {
               onAppUpdateNotification?.();
             }
-            const title = remoteMessage.notification?.title ?? 'Royal Club Alert';
-            const body = remoteMessage.notification?.body ?? '';
-            showMessage({
-              message: title,
-              description: body,
-              type: 'info',
-              icon: 'info',
-              floating: true,
-              duration: 5000,
-            });
+            if (Platform.OS === 'android' && remoteMessage.notification) {
+              const notificationModule: ForegroundPushNotificationModule | undefined =
+                NativeModules.ForegroundPushNotification;
+              if (!notificationModule) {
+                console.warn('[Push] Foreground notification module not available.');
+                return;
+              }
+              void notificationModule
+                .display(
+                  remoteMessage.notification.title ?? 'Royal Club Alert',
+                  remoteMessage.notification.body ?? '',
+                )
+                .catch(err => {
+                  console.warn('[Push] Foreground message display error:', err);
+                });
+            }
           } catch (err) {
             console.warn('[Push] Foreground message display error:', err);
           }

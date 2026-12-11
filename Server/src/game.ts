@@ -1,6 +1,7 @@
 import { ObjectId, type ClientSession } from "./db.ts";
 import {
   acceptBet,
+  assertDigit,
   buildFullResult,
   buildOpenResult,
   declareClose,
@@ -11,6 +12,8 @@ import {
   type BetRequest,
   type BettingPhase,
   type MarketResult,
+  type HalfSangamSlip,
+  type FullSangamSlip,
   type Slip,
 } from "./matka-rules/index.ts";
 import {
@@ -41,6 +44,33 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+}
+
+export function editSangamSlip(
+  slip: HalfSangamSlip | FullSangamSlip,
+  value: string
+): HalfSangamSlip | FullSangamSlip {
+  if (slip.type === "fullSangam") {
+    if (!/^\d{6}$/.test(value)) {
+      throw new ApiError(400, "Full sangam requires two three-digit pannas.");
+    }
+    return {
+      ...slip,
+      openPanna: normalizePanna(value.slice(0, 3)),
+      closePanna: normalizePanna(value.slice(3)),
+    };
+  }
+  if (!/^\d{4}$/.test(value)) {
+    throw new ApiError(400, "Half sangam requires a digit and a three-digit panna.");
+  }
+  const isAnkFirst = slip.variant === "openAnkClosePanna";
+  const ank = Number(isAnkFirst ? value.slice(0, 1) : value.slice(3));
+  assertDigit(ank, "Ank");
+  return {
+    ...slip,
+    ank,
+    panna: normalizePanna(isAnkFirst ? value.slice(1) : value.slice(0, 3)),
+  };
 }
 
 function localParts(
@@ -321,6 +351,41 @@ export async function placeBets(
     }
     throw error;
   }
+}
+
+export function previewResultBets(
+  bets: readonly Bet[],
+  day: MarketDay | null,
+  side: "open" | "close",
+  panna: string
+): Bet[] {
+  if (day?.cancelled) throw new ApiError(409, "Market day is cancelled.");
+  const canonical = normalizePanna(panna);
+  let result: MarketResult;
+  if (side === "open" || !day?.openPanna) {
+    result = buildOpenResult(canonical);
+  } else {
+    result = buildFullResult(day.openPanna, canonical);
+  }
+
+  return bets.map((bet) => ({
+    ...bet,
+    slips: bet.slips.map((slip) => {
+      if (slip.status === "refunded" || (side === "open") !== settlesOnOpen(slip.slip)) {
+        return { ...slip, winningPaise: 0 };
+      }
+      if (side === "close" && result.phase === "open") {
+        if (slip.slip.type !== "single" && slip.slip.type !== "panna") {
+          return { ...slip, winningPaise: 0 };
+        }
+        // Close-only slips use the same matching rules as their open-side equivalents.
+        const outcome = settleSlip(result, { ...slip, slip: { ...slip.slip, side: "open" } });
+        return { ...slip, status: outcome.status, winningPaise: outcome.winningPaise };
+      }
+      const outcome = settleSlip(result, slip);
+      return { ...slip, status: outcome.status, winningPaise: outcome.winningPaise };
+    }),
+  }));
 }
 
 export async function declareResult(

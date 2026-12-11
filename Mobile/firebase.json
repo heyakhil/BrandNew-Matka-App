@@ -1,5 +1,6 @@
 {
   "react-native": {
-    "messaging_android_notification_channel_id": "royal_club_alerts"
+    "messaging_android_notification_channel_id": "royal_club_alerts",
+    "messaging_ios_foreground_presentation_options": ["alert", "badge", "sound"]
   }
 }
